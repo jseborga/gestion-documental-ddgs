@@ -1,0 +1,18 @@
+{% extends "encuestas/base_publica.html" %}
+{% block titulo %}Carga de datos de institutos{% endblock %}
+{% block contenido %}
+<h1>Carga de datos de institutos</h1>
+{% if enlace.nombre %}<p class="destacado">{{ enlace.nombre }}</p>{% endif %}
+<section class="tarjeta">
+  <p>Elija el instituto cuyos datos va a cargar. Lo que ya está en el sistema aparece llenado: corrija y complete. Cada envío queda para revisión antes de pasar a la ficha.</p>
+  <p class="nota">Enlace de uso interno: no lo comparta fuera del personal. Vigente hasta el {{ enlace.vence_en|date:"d/m/Y" }}.</p>
+  <input type="search" id="filtro-institutos" placeholder="Buscar por nombre o provincia" aria-label="Buscar instituto" class="buscador">
+</section>
+<ul class="lista-institutos" id="lista-institutos">
+  {% for inst in institutos %}
+  <li><a href="?instituto={{ inst.pk }}"><strong>{% if inst.numero %}{{ inst.numero }}. {% endif %}{{ inst.nombre }}</strong><br><span class="nota">{{ inst.provincia }}{% if inst.municipio %} · {{ inst.municipio }}{% endif %}{% if inst.recibidas %} · {{ inst.recibidas }} envío(s) ya recibido(s){% endif %}</span></a></li>
+  {% empty %}<li>No hay institutos cargados.</li>
+  {% endfor %}
+</ul>
+{% endblock %}
+{% block scripts %}{% load static %}<script src="{% static 'js/filtro_lista.js' %}"></script>{% endblock %}

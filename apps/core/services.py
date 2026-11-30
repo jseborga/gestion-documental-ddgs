@@ -144,3 +144,37 @@ def guardar_proyecto(*, codigo: str, unidad: Unidad, actor=None, **datos) -> tup
             payload={"codigo": codigo, "estado": proyecto.estado},
         )
     return proyecto, creado
+
+
+@transaction.atomic
+def crear_cargo(
+    *,
+    unidad: Unidad,
+    nombre: str,
+    puede_firmar: bool = False,
+    es_ventanilla: bool = False,
+    actor=None,
+    ip: str | None = None,
+) -> Cargo:
+    """Crea un cargo con código correlativo por unidad (UNIDAD-C01, C02…)."""
+    nombre = " ".join((nombre or "").split())[:150]
+    if not nombre:
+        raise ValidationError({"nombre": "Indique el nombre del cargo."})
+    if not unidad.activo:
+        raise ValidationError({"unidad": "La unidad está inactiva."})
+    Unidad.objects.select_for_update().get(pk=unidad.pk)  # serializa la numeración
+    n = Cargo.objects.filter(unidad=unidad).count() + 1
+    while Cargo.objects.filter(codigo=f"{unidad.sigla}-C{n:02d}").exists():
+        n += 1
+    cargo = Cargo.objects.create(
+        unidad=unidad,
+        codigo=f"{unidad.sigla}-C{n:02d}",
+        nombre=nombre,
+        puede_firmar=puede_firmar,
+        es_ventanilla=es_ventanilla,
+    )
+    bitacora.registrar(
+        accion="cargo_creado", actor=actor, objeto=cargo, despues=bitacora.instantanea(cargo), ip=ip
+    )
+    eventos.publicar(tipo="core.cargo_creado", agregado="cargo", agregado_id=cargo.pk)
+    return cargo

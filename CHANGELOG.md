@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versionado
 ## [Sin publicar]
 
 ### Añadido
+- Enlaces compartidos con el personal (panel *Encuestas*):
+  - **Carga de institutos:** cada persona elige un instituto y llena el formulario precargado; la respuesta entra a la misma cola de revisión.
+  - **Registro del personal:** cada funcionario pide su usuario con unidad, cargo y rol. Quien gestiona usuarios aprueba (cargo existente o nuevo; titular, interino o suplente) y el sistema crea usuario, persona y ocupación del cargo, con bitácora.
+  - **Activación:** la persona define su contraseña con un enlace de un solo uso, que vence en 3 días y solo sirve para cuentas sin contraseña.
+  - **Límites:** administrador y auditor no se asignan por esta vía; envíos por IP cada 10 minutos (`ENCUESTA_MAX_POR_IP`) y máximo de envíos por enlace.
 - Encuesta de datos a institutos (`apps/encuestas`, `/encuestas/`): un enlace por instituto que se responde sin usuario desde el celular (GPS, mapa o enlace de Google Maps). El enlace vence (1–90 días), admite hasta `ENCUESTA_MAX_ENVIOS` envíos con espera entre envíos, se puede revocar y en la base solo queda la huella SHA-256 del token. Las respuestas quedan pendientes: quien opera la unidad compara con la ficha y aplica solo las partes que elige (ubicación, datos generales, matrícula, derecho propietario, carreras), todo con bitácora. Los datos de contacto del informante se guardan aparte y solo los ve quien puede editar la ficha.
 - Importación de coordenadas desde la planilla «Direcciones y ubicación» (web y `importar_ubicaciones`): acepta coordenadas sin punto decimal, empareja por nombre exacto sin tildes, marca como aproximadas las de 2 decimales o menos y no reemplaza ubicaciones verificadas. Nueva precisión «Según planilla (sin verificar)».
 - Pantalla «Importar planillas» de institutos (solo administrador, con segundo factor): subida desde el celular o la PC, simulación previa, mismas defensas del comando, archivos temporales borrados al terminar.

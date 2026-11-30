@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitud de registro #{{ sol.pk }}{% endblock %}
+{% block contenido %}
+<p><a href="{% url 'encuestas:panel' %}#registros">← Encuestas</a></p>
+<h1>Solicitud de registro #{{ sol.pk }}</h1>
+<p>Recibida el {{ sol.creado_en|date:"d/m/Y H:i" }} · <strong>{{ sol.get_estado_display }}</strong>{% if sol.revisado_por %} por {{ sol.revisado_por.get_username }}{% endif %}{% if sol.usuario %} · usuario <strong>{{ sol.usuario.get_username }}</strong>{% endif %}</p>
+{% if sol.nota_revision %}<p class="nota">Nota: {{ sol.nota_revision }}</p>{% endif %}
+<section class="tarjeta">
+  <dl class="datos">
+    <dt>Nombre</dt><dd>{{ sol.nombres }} {{ sol.apellidos }}</dd>
+    <dt>Correo</dt><dd>{{ sol.correo }}{% if correo_repetido and not sol.usuario %} <strong class="mensaje error">ya existe un usuario con este correo</strong>{% endif %}</dd>
+    <dt>Celular</dt><dd>{{ sol.celular|default:"—" }}</dd>
+    <dt>Unidad</dt><dd>{{ sol.unidad|default:"—" }}</dd>
+    <dt>Cargo</dt><dd>{% if sol.cargo_solicitado %}{{ sol.cargo_solicitado }}{% else %}{{ sol.cargo_texto }} <span class="nota">(no está en la lista)</span>{% endif %}</dd>
+    <dt>Rol pedido</dt><dd>{{ sol.rol_solicitado }}</dd>
+    <dt>Firma documentos</dt><dd>{{ sol.firma_documentos|yesno:"Sí,No" }}</dd>
+    <dt>Observaciones</dt><dd>{{ sol.observaciones|linebreaksbr|default:"—" }}</dd>
+  </dl>
+</section>
+{% if form_aprobar %}
+<section class="tarjeta">
+  <h2>Aprobar</h2>
+  <p class="nota">Se crea el usuario con el rol elegido, su ficha de persona y la ocupación del cargo desde hoy. Un cargo admite un solo titular: si el cargo ya lo tiene, elija «interino» o cree un cargo nuevo. Los roles administrador y auditor no se dan por esta vía.</p>
+  <form method="post" action="{% url 'encuestas:aprobar_solicitud' sol.pk %}">
+    {% csrf_token %}
+    {{ form_aprobar.non_field_errors }}
+    {{ form_aprobar.as_p }}
+    <button type="submit">Aprobar y crear usuario</button>
+  </form>
+  <h3>O rechazar</h3>
+  <form method="post" action="{% url 'encuestas:rechazar_solicitud' sol.pk %}">
+    {% csrf_token %}{{ form_rechazar.as_p }}
+    <button type="submit" class="boton-sec">Rechazar</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

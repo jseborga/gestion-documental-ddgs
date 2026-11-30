@@ -5,10 +5,11 @@
 {% block contenido %}
 <h1>Actualización de datos del instituto</h1>
 <p class="destacado">{{ instituto.nombre }}</p>
+{% if enlace.compartido %}<p><a href="{{ request.path }}">← Elegir otro instituto</a></p>{% endif %}
 <section class="tarjeta">
   <p>Le pedimos confirmar o corregir los datos de su instituto. Lo que ya tenemos aparece llenado: <strong>revíselo y corrija lo que no esté bien</strong>. Deje en blanco lo que no sepa.</p>
-  <p class="nota"><strong>Privacidad.</strong> Este enlace es solo para su instituto: no lo publique. Las respuestas las revisa el personal de {{ institucion }} antes de actualizar cualquier registro. Sus datos de contacto se usan únicamente para verificar la información y no se publican. Se registra la fecha y la dirección IP del envío por seguridad.</p>
-  <p class="nota">Puede enviar correcciones más de una vez mientras el enlace esté vigente (hasta el {{ enlace.vence_en|date:"d/m/Y" }}); se considera la última.{% if enlace.envios %} Ya se recibieron {{ enlace.envios }} envío(s) desde este enlace.{% endif %}</p>
+  <p class="nota"><strong>Privacidad.</strong> {% if enlace.compartido %}Enlace de uso interno del personal{% else %}Este enlace es solo para su instituto{% endif %}: no lo publique. Las respuestas las revisa el personal de {{ institucion }} antes de actualizar cualquier registro. Sus datos de contacto se usan únicamente para verificar la información y no se publican. Se registra la fecha y la dirección IP del envío por seguridad.</p>
+  <p class="nota">Puede enviar correcciones más de una vez mientras el enlace esté vigente (hasta el {{ enlace.vence_en|date:"d/m/Y" }}); se considera la última.{% if enlace.envios and not enlace.compartido %} Ya se recibieron {{ enlace.envios }} envío(s) desde este enlace.{% endif %}</p>
 </section>
 
 <form method="post" novalidate>

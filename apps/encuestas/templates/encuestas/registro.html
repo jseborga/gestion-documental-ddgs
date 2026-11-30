@@ -1,0 +1,33 @@
+{% extends "encuestas/base_publica.html" %}
+{% block titulo %}Registro del personal{% endblock %}
+{% block contenido %}
+<h1>Registro para el sistema de prueba</h1>
+{% if enlace.nombre %}<p class="destacado">{{ enlace.nombre }}</p>{% endif %}
+<section class="tarjeta">
+  <p>Con estos datos se crea su usuario para <strong>probar los flujos</strong> del sistema (recepción, derivación, respuesta y firma de documentos). Un administrador revisa cada solicitud y le enviará un enlace para que defina su contraseña.</p>
+  <p class="nota"><strong>Privacidad.</strong> Sus datos se usan solo para crear su cuenta y no se publican. Se registra la fecha y la dirección IP del envío por seguridad. No escriba contraseñas aquí.</p>
+</section>
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% if form.errors %}<p class="mensaje error">Revise los campos marcados en rojo.</p>{% endif %}
+  {{ form.non_field_errors }}
+  <fieldset class="tarjeta"><legend>Sus datos</legend>
+    {% include "encuestas/_campo.html" with campo=form.nombres %}
+    {% include "encuestas/_campo.html" with campo=form.apellidos %}
+    {% include "encuestas/_campo.html" with campo=form.correo %}
+    {% include "encuestas/_campo.html" with campo=form.celular %}
+  </fieldset>
+  <fieldset class="tarjeta"><legend>Su puesto</legend>
+    {% include "encuestas/_campo.html" with campo=form.unidad %}
+    {% include "encuestas/_campo.html" with campo=form.cargo_solicitado %}
+    {% include "encuestas/_campo.html" with campo=form.cargo_texto %}
+    {% include "encuestas/_campo.html" with campo=form.rol_solicitado %}
+    {% include "encuestas/_campo.html" with campo=form.firma_documentos %}
+    {% include "encuestas/_campo.html" with campo=form.observaciones %}
+  </fieldset>
+  <fieldset class="tarjeta"><legend>Autorización</legend>
+    {% include "encuestas/_campo.html" with campo=form.consentimiento %}
+  </fieldset>
+  <button type="submit" class="enviar">Enviar solicitud</button>
+</form>
+{% endblock %}

@@ -12,4 +12,5 @@ urlpatterns = [
     path("2fa/configurar/", views.configurar_2fa, name="configurar_2fa"),
     path("2fa/codigos/", views.regenerar_codigos, name="regenerar_codigos"),
     path("sesiones/", views.mis_sesiones, name="mis_sesiones"),
+    path("activar/<str:uidb64>/<str:token>/", views.activar, name="activar"),
 ]

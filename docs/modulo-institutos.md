@@ -200,3 +200,16 @@ Requiere `NOMINATIM_CONTACTO` (correo) e `INSTITUTOS_REGION_BUSQUEDA` (p. ej. «
 - Con 2 decimales o menos (error de más de ~1 km) se marca «Aproximada». Con más decimales, «Según planilla (sin verificar)».
 - Nunca reemplaza «GPS en el sitio» ni «Verificada en mapa».
 - Empareja por nombre exacto sin tildes. Lo que no empareja queda como observación.
+
+
+## 14. Enlaces para el personal (pruebas de flujo)
+
+En *Encuestas → Enlaces para el personal*:
+
+- **Carga de institutos** (requiere administrar catálogos). Un enlace para todo el personal: cada persona elige un instituto de la lista (con buscador) y llena el mismo formulario de la §12. Todo queda pendiente de revisión.
+- **Registro del personal** (requiere gestionar usuarios). Cada funcionario envía nombres, correo, unidad, cargo (de la lista o escrito) y el rol que tendrá. Al aprobar:
+  - se crea el usuario (`nombre.apellido`, sin contraseña), su ficha de persona y la ocupación del cargo desde hoy;
+  - el cargo puede ser uno existente o uno nuevo (código `UNIDAD-Cnn`); como cada cargo admite un solo titular, para un cargo ya ocupado hay que usar «interino» o «suplente»;
+  - se muestra una vez el enlace de activación (un solo uso, vence en 3 días). Se envía por mensaje directo a la persona, que define su contraseña y, si su rol lo exige, configura el segundo factor al primer ingreso.
+- **Controles:** enlaces con vencimiento, revocación y máximo de envíos; tope de envíos por IP cada 10 minutos (`ENCUESTA_MAX_POR_IP`, 20 por defecto, pensado para oficinas que comparten IP). Roles posibles: ventanilla, técnico, director y consulta. Administrador y auditor solo desde el panel de administración.
+- **Riesgo aceptado:** quien tenga el enlace ve la lista de unidades y cargos (registro) o los datos no personales de todos los institutos (carga). Por eso son enlaces de uso interno.

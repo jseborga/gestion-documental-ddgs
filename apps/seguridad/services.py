@@ -175,3 +175,75 @@ def desactivar_cuentas_sin_cargo(fecha=None) -> list[str]:
             + "\n- ".join(desactivados),
         )
     return desactivados
+
+
+# --- Alta de usuarios desde una solicitud aprobada ---------------------------------------
+
+# Roles que se pueden dar al aprobar una solicitud. Administrador y auditor solo se asignan
+# en el panel de administración, por otra vía y con alerta.
+ROLES_SOLICITABLES = ("ventanilla", "tecnico", "director", "consulta")
+
+
+def _nombre_usuario(nombres: str, apellidos: str) -> str:
+    import unicodedata
+
+    def ascii_(texto):
+        texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+        return "".join(c for c in texto.lower() if c.isalnum())
+
+    base = ".".join(p for p in (ascii_(nombres.split()[0]), ascii_(apellidos.split()[0])) if p)
+    base = (base or "usuario")[:28]
+    Usuario = get_user_model()
+    candidato, n = base, 1
+    while Usuario.objects.filter(username=candidato).exists():
+        n += 1
+        candidato = f"{base}{n}"
+    return candidato
+
+
+@transaction.atomic
+def crear_usuario(*, nombres: str, apellidos: str, correo: str, rol: str, actor, ip=None):
+    """Crea una cuenta sin contraseña utilizable: la persona la define al activarla."""
+    from django.contrib.auth.models import Group
+    from django.core.exceptions import ValidationError
+
+    if rol not in ROLES_SOLICITABLES:
+        raise ValidationError({"rol": "Rol no permitido por esta vía."})
+    Usuario = get_user_model()
+    if Usuario.objects.filter(email__iexact=correo).exists():
+        raise ValidationError({"correo": "Ya existe un usuario con ese correo."})
+    usuario = Usuario(
+        username=_nombre_usuario(nombres, apellidos),
+        first_name=nombres[:150],
+        last_name=apellidos[:150],
+        email=correo,
+        is_active=True,
+    )
+    usuario.set_unusable_password()
+    usuario.save()
+    usuario.groups.add(Group.objects.get(name=rol))
+    bitacora.registrar_seguridad(
+        accion="usuario_creado",
+        actor=actor,
+        objeto=usuario,
+        despues={"usuario": usuario.username, "rol": rol},
+        ip=ip,
+    )
+    eventos.publicar(tipo="seguridad.usuario_creado", agregado="usuario", agregado_id=usuario.pk)
+    return usuario
+
+
+def ruta_activacion(usuario) -> str:
+    """Ruta de un solo uso para definir la contraseña (vence con PASSWORD_RESET_TIMEOUT)."""
+    from django.contrib.auth.tokens import default_token_generator
+    from django.urls import reverse
+    from django.utils.encoding import force_bytes
+    from django.utils.http import urlsafe_base64_encode
+
+    return reverse(
+        "seguridad:activar",
+        args=[
+            urlsafe_base64_encode(force_bytes(usuario.pk)),
+            default_token_generator.make_token(usuario),
+        ],
+    )

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titulo %}Enlace generado{% endblock %}
+{% block contenido %}
+<p><a href="{% url 'encuestas:panel' %}">← Encuestas</a></p>
+<h1>Enlace generado</h1>
+<p class="mensaje warning">Copie el enlace ahora: <strong>no se volverá a mostrar</strong>. Compártalo solo con el personal (por ejemplo, el grupo interno de la unidad), nunca en canales públicos.</p>
+<section class="tarjeta">
+  <p><strong>{{ enlace.get_tipo_display }}</strong>{% if enlace.nombre %} · {{ enlace.nombre }}{% endif %}</p>
+  <p class="enlace-copiable" id="enlace-compartido">{{ url }}</p>
+  <button type="button" class="boton-sec copiar" data-objetivo="enlace-compartido">Copiar</button>
+  <p class="nota">Vence el {{ enlace.vence_en|date:"d/m/Y" }} · admite hasta {{ enlace.max_envios }} envíos.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/copiar.js' %}"></script>{% endblock %}

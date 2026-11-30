@@ -22,6 +22,7 @@ env = environ.Env(
     SITIO_URL=(str, ""),
     ENCUESTA_MAX_ENVIOS=(int, 10),
     ENCUESTA_ESPERA_SEGUNDOS=(int, 60),
+    ENCUESTA_MAX_POR_IP=(int, 20),
     INSTITUCION_SIGLA=(str, "INST"),
     PROXIES_CONFIABLES=(int, 0),
     SESION_MAXIMA_HORAS=(int, 10),
@@ -264,6 +265,9 @@ OTP_TOTP_ISSUER = INSTITUCION_SIGLA
 SITIO_URL = env("SITIO_URL")
 ENCUESTA_MAX_ENVIOS = env("ENCUESTA_MAX_ENVIOS")
 ENCUESTA_ESPERA_SEGUNDOS = env("ENCUESTA_ESPERA_SEGUNDOS")
+# Enlaces compartidos con todo el personal: máximo de envíos por IP cada 10 minutos (en una
+# oficina varias personas salen a internet con la misma IP).
+ENCUESTA_MAX_POR_IP = env("ENCUESTA_MAX_POR_IP")
 
 # Reglas de negocio
 CITE_RESERVA_HORAS = env("CITE_RESERVA_HORAS")

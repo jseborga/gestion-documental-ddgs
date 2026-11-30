@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titulo %}Usuario creado{% endblock %}
+{% block contenido %}
+<p><a href="{% url 'encuestas:panel' %}#registros">← Encuestas</a></p>
+<h1>Usuario creado: {{ usuario.get_username }}</h1>
+<p class="mensaje warning">Envíe este enlace <strong>solo a {{ sol.nombres }} {{ sol.apellidos }}</strong>, por mensaje directo. Sirve una sola vez para definir la contraseña, vence en 3 días y <strong>no se volverá a mostrar</strong>.</p>
+<section class="tarjeta">
+  <p class="enlace-copiable" id="enlace-activacion">{{ url }}</p>
+  <button type="button" class="boton-sec copiar" data-objetivo="enlace-activacion">Copiar</button>
+  <p class="nota">Usuario para ingresar: <strong>{{ usuario.get_username }}</strong>. Si el rol exige segundo factor, al primer ingreso deberá configurarlo con una aplicación de su celular.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/copiar.js' %}"></script>{% endblock %}

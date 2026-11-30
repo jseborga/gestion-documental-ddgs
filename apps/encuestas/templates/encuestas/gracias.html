@@ -3,7 +3,11 @@
 {% block contenido %}
 <section class="tarjeta">
   <h1>¡Gracias!</h1>
-  <p>Recibimos la información de <strong>{{ instituto.nombre }}</strong>. El personal de {{ institucion }} la revisará antes de actualizar el registro.</p>
-  <p class="nota">Si necesita corregir algo, vuelva a abrir el mismo enlace y envíe de nuevo.</p>
+  <p>Recibimos la información{% if instituto %} de <strong>{{ instituto.nombre }}</strong>{% endif %}. El personal de {{ institucion }} la revisará antes de actualizar el registro.</p>
+  {% if enlace.compartido %}
+    <p><a class="boton" href="{{ request.path }}">Cargar otro instituto</a></p>
+  {% else %}
+    <p class="nota">Si necesita corregir algo, vuelva a abrir el mismo enlace y envíe de nuevo.</p>
+  {% endif %}
 </section>
 {% endblock %}

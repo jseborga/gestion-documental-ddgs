@@ -12,11 +12,14 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.auditoria import services as bitacora
+from apps.core import services as core_services
+from apps.core.models import Cargo, OcupacionCargo, Persona
 from apps.eventos import services as eventos
 from apps.institutos import services as institutos
 from apps.institutos.models import Instituto, Precision
+from apps.seguridad import services as seguridad
 
-from .models import EnlaceEncuesta, RespuestaEncuesta
+from .models import EnlaceEncuesta, RespuestaEncuesta, SolicitudRegistro
 
 _TOKEN_VALIDO = re.compile(r"[A-Za-z0-9_-]{32,64}")
 
@@ -49,7 +52,9 @@ def generar_enlace(*, instituto: Instituto, dias: int, actor=None, ip=None):
     ).update(revocado_en=ahora)
     token = secrets.token_urlsafe(32)
     enlace = EnlaceEncuesta.objects.create(
+        tipo=EnlaceEncuesta.Tipo.INSTITUTO,
         instituto=instituto,
+        max_envios=settings.ENCUESTA_MAX_ENVIOS,
         huella=huella(token),
         vence_en=ahora + dt.timedelta(days=dias),
         creado_por=actor if getattr(actor, "is_authenticated", False) else None,
@@ -62,6 +67,77 @@ def generar_enlace(*, instituto: Instituto, dias: int, actor=None, ip=None):
         ip=ip,
     )
     return enlace, token
+
+
+@transaction.atomic
+def generar_enlace_compartido(
+    *, tipo: str, nombre: str, dias: int, max_envios: int, actor=None, ip=None
+):
+    """Enlace único para todo el personal (carga de institutos o registro).
+
+    Devuelve (enlace, token); el token no se guarda.
+    """
+    if tipo not in (EnlaceEncuesta.Tipo.CARGA, EnlaceEncuesta.Tipo.REGISTRO):
+        raise ValidationError("Tipo de enlace no válido.")
+    if not 1 <= dias <= 90 or not 1 <= max_envios <= 1000:
+        raise ValidationError("Vigencia de 1 a 90 días y de 1 a 1000 envíos.")
+    token = secrets.token_urlsafe(32)
+    enlace = EnlaceEncuesta.objects.create(
+        tipo=tipo,
+        nombre=(nombre or "").strip()[:120],
+        max_envios=max_envios,
+        huella=huella(token),
+        vence_en=timezone.now() + dt.timedelta(days=dias),
+        creado_por=actor if getattr(actor, "is_authenticated", False) else None,
+    )
+    bitacora.registrar(
+        accion="encuesta_enlace_generado",
+        actor=actor,
+        objeto=enlace,
+        despues={"tipo": tipo, "vence_en": enlace.vence_en, "max_envios": max_envios},
+        ip=ip,
+    )
+    return enlace, token
+
+
+def _bloquear_enlace(token: str, tipos) -> EnlaceEncuesta:
+    if not _TOKEN_VALIDO.fullmatch(token or ""):
+        raise EnvioRechazado("Enlace no válido.")
+    enlace = (
+        EnlaceEncuesta.objects.select_for_update(of=("self",))
+        .select_related("instituto")
+        .filter(huella=huella(token), tipo__in=tipos)
+        .first()
+    )
+    if enlace is None or not enlace.vigente:
+        raise EnvioRechazado("El enlace venció, fue reemplazado o ya no admite respuestas.")
+    return enlace
+
+
+def _controlar_ritmo(enlace: EnlaceEncuesta, ip: str | None, ahora) -> None:
+    """Enlace de un instituto: espera entre envíos. Compartido: tope por IP cada 10 min."""
+    if not enlace.compartido:
+        espera = settings.ENCUESTA_ESPERA_SEGUNDOS
+        if enlace.ultimo_envio_en and (ahora - enlace.ultimo_envio_en).total_seconds() < espera:
+            raise EnvioRechazado("Ya recibimos un envío hace un momento. Espere un minuto.")
+        return
+    if ip is None:
+        return
+    desde = ahora - dt.timedelta(minutes=10)
+    recientes = (
+        RespuestaEncuesta.objects.filter(enlace=enlace, ip=ip, creado_en__gte=desde).count()
+        + SolicitudRegistro.objects.filter(enlace=enlace, ip=ip, creado_en__gte=desde).count()
+    )
+    if recientes >= settings.ENCUESTA_MAX_POR_IP:
+        raise EnvioRechazado(
+            "Demasiados envíos seguidos desde esta conexión. Intente en 10 minutos."
+        )
+
+
+def _contar_envio(enlace: EnlaceEncuesta, ahora) -> None:
+    enlace.envios += 1
+    enlace.ultimo_envio_en = ahora
+    enlace.save(update_fields=["envios", "ultimo_envio_en", "actualizado_en"])
 
 
 @transaction.atomic
@@ -86,29 +162,24 @@ def registrar_respuesta(
     token: str,
     datos: dict,
     contacto: dict,
+    instituto: Instituto | None = None,
     lat: Decimal | None = None,
     lon: Decimal | None = None,
     metodo: str = "",
     precision_m: int | None = None,
     ip: str | None = None,
 ) -> RespuestaEncuesta:
-    if not _TOKEN_VALIDO.fullmatch(token or ""):
-        raise EnvioRechazado("Enlace no válido.")
-    enlace = (
-        EnlaceEncuesta.objects.select_for_update()
-        .select_related("instituto")
-        .filter(huella=huella(token))
-        .first()
-    )
-    if enlace is None or not enlace.vigente:
-        raise EnvioRechazado("El enlace venció, fue reemplazado o ya no admite respuestas.")
+    enlace = _bloquear_enlace(token, [EnlaceEncuesta.Tipo.INSTITUTO, EnlaceEncuesta.Tipo.CARGA])
+    if enlace.compartido:
+        if instituto is None:
+            raise EnvioRechazado("Elija el instituto.")
+    else:
+        instituto = enlace.instituto
     ahora = timezone.now()
-    espera = settings.ENCUESTA_ESPERA_SEGUNDOS
-    if enlace.ultimo_envio_en and (ahora - enlace.ultimo_envio_en).total_seconds() < espera:
-        raise EnvioRechazado("Ya recibimos un envío hace un momento. Espere un minuto.")
+    _controlar_ritmo(enlace, ip, ahora)
     respuesta = RespuestaEncuesta.objects.create(
         enlace=enlace,
-        instituto=enlace.instituto,
+        instituto=instituto,
         datos=datos,
         contacto=contacto,
         lat=lat,
@@ -117,19 +188,17 @@ def registrar_respuesta(
         precision_m=precision_m,
         ip=ip,
     )
-    enlace.envios += 1
-    enlace.ultimo_envio_en = ahora
-    enlace.save(update_fields=["envios", "ultimo_envio_en", "actualizado_en"])
+    _contar_envio(enlace, ahora)
     bitacora.registrar(
         accion="encuesta_respondida",
-        objeto=enlace.instituto,
+        objeto=instituto,
         despues={"respuesta": respuesta.pk, "envio": enlace.envios},
         ip=ip,
     )
     eventos.publicar(
         tipo="encuestas.respondida",
         agregado="instituto",
-        agregado_id=enlace.instituto_id,
+        agregado_id=instituto.pk,
         payload={"respuesta": respuesta.pk},
     )
     return respuesta
@@ -243,5 +312,109 @@ def descartar_respuesta(*, respuesta: RespuestaEncuesta, nota: str, actor, ip=No
         actor=actor,
         objeto=respuesta.instituto,
         despues={"respuesta": respuesta.pk, "nota": nota[:200]},
+        ip=ip,
+    )
+
+
+# --- Registro del personal ---------------------------------------------------------------
+
+
+@transaction.atomic
+def registrar_solicitud(*, token: str, datos: dict, ip: str | None = None) -> SolicitudRegistro:
+    enlace = _bloquear_enlace(token, [EnlaceEncuesta.Tipo.REGISTRO])
+    ahora = timezone.now()
+    _controlar_ritmo(enlace, ip, ahora)
+    if datos.get("rol_solicitado") not in seguridad.ROLES_SOLICITABLES:
+        raise EnvioRechazado("Rol no válido.")
+    solicitud = SolicitudRegistro.objects.create(enlace=enlace, ip=ip, **datos)
+    _contar_envio(enlace, ahora)
+    bitacora.registrar(
+        accion="registro_solicitado",
+        objeto=solicitud,
+        despues={"solicitud": solicitud.pk, "unidad": getattr(solicitud.unidad, "sigla", "")},
+        ip=ip,
+    )
+    eventos.publicar(
+        tipo="encuestas.registro_solicitado",
+        agregado="solicitud_registro",
+        agregado_id=solicitud.pk,
+    )
+    return solicitud
+
+
+@transaction.atomic
+def aprobar_registro(
+    *,
+    solicitud: SolicitudRegistro,
+    rol: str,
+    tipo_ocupacion: str,
+    cargo: Cargo | None = None,
+    nuevo_cargo: dict | None = None,
+    actor,
+    ip=None,
+):
+    """Crea usuario, persona y ocupación del cargo. Devuelve el usuario (sin contraseña)."""
+    solicitud = SolicitudRegistro.objects.select_for_update().get(pk=solicitud.pk)
+    if solicitud.estado != SolicitudRegistro.Estado.PENDIENTE:
+        raise ValidationError("Esta solicitud ya fue revisada.")
+    if (cargo is None) == (not nuevo_cargo):
+        raise ValidationError("Elija un cargo existente o cree uno nuevo (solo una opción).")
+    if tipo_ocupacion not in OcupacionCargo.Tipo.values:
+        raise ValidationError("Tipo de ocupación no válido.")
+    if nuevo_cargo:
+        cargo = core_services.crear_cargo(**nuevo_cargo, actor=actor, ip=ip)
+    usuario = seguridad.crear_usuario(
+        nombres=solicitud.nombres,
+        apellidos=solicitud.apellidos,
+        correo=solicitud.correo,
+        rol=rol,
+        actor=actor,
+        ip=ip,
+    )
+    persona = Persona.objects.create(
+        usuario=usuario,
+        nombres=solicitud.nombres,
+        apellidos=solicitud.apellidos,
+        email=solicitud.correo,
+    )
+    core_services.asignar_cargo(
+        persona=persona,
+        cargo=cargo,
+        tipo=tipo_ocupacion,
+        desde=timezone.localdate(),
+        acto_designacion="Alta para pruebas (solicitud de registro)",
+        actor=actor,
+        ip=ip,
+    )
+    solicitud.estado = SolicitudRegistro.Estado.APROBADA
+    solicitud.usuario = usuario
+    solicitud.revisado_por = actor
+    solicitud.revisado_en = timezone.now()
+    solicitud.save()
+    bitacora.registrar(
+        accion="registro_aprobado",
+        actor=actor,
+        objeto=solicitud,
+        despues={"usuario": usuario.username, "cargo": cargo.codigo, "rol": rol},
+        ip=ip,
+    )
+    return usuario
+
+
+@transaction.atomic
+def rechazar_registro(*, solicitud: SolicitudRegistro, nota: str, actor, ip=None) -> None:
+    solicitud = SolicitudRegistro.objects.select_for_update().get(pk=solicitud.pk)
+    if solicitud.estado != SolicitudRegistro.Estado.PENDIENTE:
+        raise ValidationError("Esta solicitud ya fue revisada.")
+    solicitud.estado = SolicitudRegistro.Estado.RECHAZADA
+    solicitud.nota_revision = nota[:1000]
+    solicitud.revisado_por = actor
+    solicitud.revisado_en = timezone.now()
+    solicitud.save()
+    bitacora.registrar(
+        accion="registro_rechazado",
+        actor=actor,
+        objeto=solicitud,
+        despues={"nota": nota[:200]},
         ip=ip,
     )

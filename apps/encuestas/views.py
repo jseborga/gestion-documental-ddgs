@@ -16,12 +16,22 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.institutos import selectors as institutos_selectors
+from apps.institutos.models import Instituto
+from apps.seguridad import services as seguridad_services
 from apps.seguridad.permisos import Accion, puede
 from apps.seguridad.red import ip_cliente
 
 from . import services
-from .forms import AplicarForm, DescartarForm, EncuestaForm, GenerarEnlacesForm
-from .models import EnlaceEncuesta, RespuestaEncuesta
+from .forms import (
+    AplicarForm,
+    AprobarRegistroForm,
+    DescartarForm,
+    EncuestaForm,
+    EnlaceCompartidoForm,
+    GenerarEnlacesForm,
+    RegistroForm,
+)
+from .models import EnlaceEncuesta, RespuestaEncuesta, SolicitudRegistro
 
 # --- Encuesta pública ------------------------------------------------------------------
 
@@ -55,17 +65,40 @@ def _publica(request, plantilla, contexto, status=200):
     return respuesta
 
 
+def _instituto_elegido(request) -> Instituto | None:
+    valor = request.GET.get("instituto", "")
+    return Instituto.objects.filter(pk=int(valor)).first() if valor.isdigit() else None
+
+
 @never_cache
 @require_http_methods(["GET", "POST"])
 def responder(request, token):
     enlace = services.enlace_por_token(token)
     if enlace is None:
         raise Http404
-    instituto = enlace.instituto
+    if enlace.tipo == EnlaceEncuesta.Tipo.REGISTRO:
+        return _registro(request, token, enlace)
+    instituto = enlace.instituto or _instituto_elegido(request)
     if request.method == "GET" and request.GET.get("enviado") == "1":
-        return _publica(request, "encuestas/gracias.html", {"instituto": instituto})
+        return _publica(
+            request, "encuestas/gracias.html", {"instituto": instituto, "enlace": enlace}
+        )
     if not enlace.vigente:
-        return _publica(request, "encuestas/no_disponible.html", {"instituto": instituto}, 410)
+        return _publica(request, "encuestas/no_disponible.html", {}, 410)
+    if instituto is None:  # enlace compartido: primero se elige el instituto
+        recibidas = dict(
+            enlace.respuestas.values_list("instituto")
+            .annotate(n=Count("id"))
+            .values_list("instituto", "n")
+        )
+        institutos = Instituto.objects.order_by("numero", "nombre").only(
+            "pk", "numero", "nombre", "provincia", "municipio"
+        )
+        for inst in institutos:
+            inst.recibidas = recibidas.get(inst.pk, 0)
+        return _publica(
+            request, "encuestas/elegir_instituto.html", {"institutos": institutos, "enlace": enlace}
+        )
     form = EncuestaForm(request.POST or None, initial=_iniciales(instituto))
     if request.method == "POST" and form.is_valid():
         datos, contacto = form.separar()
@@ -74,6 +107,7 @@ def responder(request, token):
                 token=token,
                 datos=datos,
                 contacto=contacto,
+                instituto=instituto if enlace.compartido else None,
                 lat=form.cleaned_data["lat"],
                 lon=form.cleaned_data["lon"],
                 metodo=form.cleaned_data.get("metodo") or "",
@@ -83,7 +117,8 @@ def responder(request, token):
         except services.EnvioRechazado as error:
             form.add_error(None, str(error))
         else:
-            return redirect(f"{request.path}?enviado=1")
+            sufijo = f"&instituto={instituto.pk}" if enlace.compartido else ""
+            return redirect(f"{request.path}?enviado=1{sufijo}")
     return _publica(
         request,
         "encuestas/responder.html",
@@ -95,6 +130,24 @@ def responder(request, token):
             "atribucion": settings.MAPA_TESELAS_ATRIBUCION,
         },
     )
+
+
+def _registro(request, token, enlace):
+    if request.method == "GET" and request.GET.get("enviado") == "1":
+        return _publica(request, "encuestas/gracias_registro.html", {})
+    if not enlace.vigente:
+        return _publica(request, "encuestas/no_disponible.html", {}, 410)
+    form = RegistroForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            services.registrar_solicitud(
+                token=token, datos=form.datos_solicitud(), ip=ip_cliente(request)
+            )
+        except services.EnvioRechazado as error:
+            form.add_error(None, str(error))
+        else:
+            return redirect(f"{request.path}?enviado=1")
+    return _publica(request, "encuestas/registro.html", {"form": form, "enlace": enlace})
 
 
 # --- Panel -----------------------------------------------------------------------------
@@ -119,12 +172,23 @@ def _celda_csv(valor) -> str:
     return f"'{texto}" if texto[:1] in ("=", "+", "-", "@", "\t", "\r") else texto
 
 
+def _tipos_compartidos(usuario) -> list[tuple[str, str]]:
+    tipos = []
+    if puede(usuario, Accion.ADMINISTRAR_CATALOGOS):
+        tipos.append((EnlaceEncuesta.Tipo.CARGA, EnlaceEncuesta.Tipo.CARGA.label))
+    if puede(usuario, Accion.GESTIONAR_USUARIOS):
+        tipos.append((EnlaceEncuesta.Tipo.REGISTRO, EnlaceEncuesta.Tipo.REGISTRO.label))
+    return tipos
+
+
 @login_required
 @require_GET
 def panel(request):
     editables = _editables(request.user)
-    if not editables.exists():
+    tipos = _tipos_compartidos(request.user)
+    if not editables.exists() and not tipos:
         raise PermissionDenied
+    claves = [t for t, _ in tipos]
     ahora = timezone.now()
     institutos = editables.annotate(
         pendientes=Count(
@@ -153,6 +217,15 @@ def panel(request):
             "recientes": recientes,
             "form": GenerarEnlacesForm(queryset=editables),
             "max_envios": settings.ENCUESTA_MAX_ENVIOS,
+            "form_compartido": EnlaceCompartidoForm(tipos=tipos) if tipos else None,
+            "compartidos": EnlaceEncuesta.objects.filter(tipo__in=claves).order_by("-creado_en")[
+                :30
+            ],
+            "solicitudes": SolicitudRegistro.objects.select_related("unidad").order_by(
+                "estado", "-creado_en"
+            )[:100]
+            if EnlaceEncuesta.Tipo.REGISTRO in claves
+            else None,
         },
     )
 
@@ -197,14 +270,46 @@ def generar(request):
     return render(request, "encuestas/enlaces_generados.html", {"generados": generados})
 
 
+@never_cache
+@login_required
+@require_POST
+def generar_compartido(request):
+    tipos = _tipos_compartidos(request.user)
+    if not tipos:
+        raise PermissionDenied
+    form = EnlaceCompartidoForm(request.POST, tipos=tipos)
+    if not form.is_valid():
+        messages.error(request, "Revise los datos del enlace.")
+        return redirect("encuestas:panel")
+    enlace, token = services.generar_enlace_compartido(
+        tipo=form.cleaned_data["tipo"],
+        nombre=form.cleaned_data["nombre"],
+        dias=form.cleaned_data["dias"],
+        max_envios=form.cleaned_data["max_envios"],
+        actor=request.user,
+        ip=ip_cliente(request),
+    )
+    return render(
+        request,
+        "encuestas/enlace_compartido.html",
+        {"enlace": enlace, "url": _url_enlace(request, token)},
+    )
+
+
+def _puede_gestionar_enlace(usuario, enlace) -> bool:
+    if enlace.tipo == EnlaceEncuesta.Tipo.INSTITUTO:
+        return puede(usuario, Accion.EDITAR, enlace.instituto)
+    return enlace.tipo in [t for t, _ in _tipos_compartidos(usuario)]
+
+
 @login_required
 @require_POST
 def revocar(request, pk):
     enlace = get_object_or_404(EnlaceEncuesta.objects.select_related("instituto"), pk=pk)
-    if not puede(request.user, Accion.EDITAR, enlace.instituto):
+    if not _puede_gestionar_enlace(request.user, enlace):
         raise PermissionDenied
     services.revocar_enlace(enlace=enlace, actor=request.user, ip=ip_cliente(request))
-    messages.success(request, f"Enlace de «{enlace.instituto}» revocado.")
+    messages.success(request, f"{enlace} revocado.")
     return redirect("encuestas:panel")
 
 
@@ -322,3 +427,99 @@ def descartar(request, pk):
     else:
         messages.error(request, "Indique el motivo.")
     return redirect("encuestas:respuesta", pk=resp.pk)
+
+
+# --- Solicitudes de registro del personal ----------------------------------------------
+
+
+def _solicitud_gestionable(request, pk) -> SolicitudRegistro:
+    if not puede(request.user, Accion.GESTIONAR_USUARIOS):
+        raise PermissionDenied
+    return get_object_or_404(
+        SolicitudRegistro.objects.select_related(
+            "unidad", "cargo_solicitado__unidad", "usuario", "revisado_por"
+        ),
+        pk=pk,
+    )
+
+
+@login_required
+@require_GET
+def solicitud(request, pk):
+    sol = _solicitud_gestionable(request, pk)
+    from django.contrib.auth import get_user_model
+
+    inicial = {"rol": sol.rol_solicitado, "tipo_ocupacion": "titular"}
+    if sol.cargo_solicitado_id:
+        inicial["cargo"] = sol.cargo_solicitado_id
+    else:
+        inicial.update(
+            nuevo_cargo_nombre=sol.cargo_texto,
+            nuevo_cargo_unidad=sol.unidad_id,
+            nuevo_cargo_firma=sol.firma_documentos,
+        )
+    pendiente = sol.estado == SolicitudRegistro.Estado.PENDIENTE
+    return render(
+        request,
+        "encuestas/solicitud.html",
+        {
+            "sol": sol,
+            "correo_repetido": get_user_model().objects.filter(email__iexact=sol.correo).exists(),
+            "form_aprobar": AprobarRegistroForm(initial=inicial) if pendiente else None,
+            "form_rechazar": DescartarForm() if pendiente else None,
+        },
+    )
+
+
+@never_cache
+@login_required
+@require_POST
+def aprobar_solicitud(request, pk):
+    sol = _solicitud_gestionable(request, pk)
+    form = AprobarRegistroForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, " ".join(form.non_field_errors()) or "Revise los datos.")
+        return redirect("encuestas:solicitud", pk=sol.pk)
+    try:
+        usuario = services.aprobar_registro(
+            solicitud=sol,
+            rol=form.cleaned_data["rol"],
+            tipo_ocupacion=form.cleaned_data["tipo_ocupacion"],
+            cargo=form.cleaned_data["cargo"],
+            nuevo_cargo=form.nuevo_cargo(),
+            actor=request.user,
+            ip=ip_cliente(request),
+        )
+    except ValidationError as error:
+        messages.error(request, " ".join(error.messages))
+        return redirect("encuestas:solicitud", pk=sol.pk)
+    ruta = seguridad_services.ruta_activacion(usuario)
+    url = (
+        settings.SITIO_URL.rstrip("/") + ruta
+        if settings.SITIO_URL
+        else request.build_absolute_uri(ruta)
+    )
+    return render(
+        request, "encuestas/registro_aprobado.html", {"sol": sol, "usuario": usuario, "url": url}
+    )
+
+
+@login_required
+@require_POST
+def rechazar_solicitud(request, pk):
+    sol = _solicitud_gestionable(request, pk)
+    form = DescartarForm(request.POST)
+    if form.is_valid():
+        try:
+            services.rechazar_registro(
+                solicitud=sol,
+                nota=form.cleaned_data["nota"],
+                actor=request.user,
+                ip=ip_cliente(request),
+            )
+            messages.success(request, "Solicitud rechazada.")
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+    else:
+        messages.error(request, "Indique el motivo.")
+    return redirect("encuestas:solicitud", pk=sol.pk)

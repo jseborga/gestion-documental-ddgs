@@ -55,3 +55,7 @@ button, .boton { margin-top: 1rem; padding: .55rem 1.1rem; background: var(--azu
 .enlace-copiable { font-family: ui-monospace, monospace; font-size: .8rem; word-break: break-all; }
 .comparacion td:nth-child(3) { background: #fffbea; }
 .enlace-rojo { background: none; color: var(--rojo); border: 0; margin: 0; padding: 0; text-decoration: underline; font-size: .9rem; }
+.buscador { width: 100%; padding: .6rem; border: 1px solid var(--borde); border-radius: 6px; font-size: 1rem; }
+.lista-institutos { list-style: none; padding: 0; }
+.lista-institutos li a { display: block; background: #fff; border: 1px solid var(--borde); border-radius: 8px; padding: .7rem .9rem; margin-bottom: .5rem; text-decoration: none; color: inherit; }
+.encuesta ul#id_rol_solicitado li label { font-weight: 400; }

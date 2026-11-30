@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titulo %}Activar cuenta{% endblock %}
+{% block contenido %}
+<section class="tarjeta estrecha">
+  {% if invalido %}
+    <h1>Enlace no válido</h1>
+    <p>El enlace de activación venció, ya se usó o está incompleto. Pida uno nuevo al administrador del sistema.</p>
+  {% else %}
+    <h1>Activar su cuenta</h1>
+    <p>Su usuario es <strong>{{ usuario.get_username }}</strong>. Defina su contraseña (este enlace sirve una sola vez).</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for campo in form %}<label for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}{{ campo.errors }}{% endfor %}
+      <p class="nota">Mínimo 12 caracteres; no use datos personales ni contraseñas comunes.</p>
+      <button type="submit">Guardar contraseña</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

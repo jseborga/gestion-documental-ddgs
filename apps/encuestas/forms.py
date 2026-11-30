@@ -293,3 +293,147 @@ class AplicarForm(forms.Form):
 
 class DescartarForm(forms.Form):
     nota = forms.CharField(label="Motivo", max_length=1000)
+
+
+# --- Registro del personal -------------------------------------------------------------
+
+ROLES = [
+    ("tecnico", "Técnico / profesional (recibe, proyecta y deriva documentos)"),
+    ("ventanilla", "Ventanilla / secretaría (recibe correspondencia y registra entradas)"),
+    ("director", "Director / jefe de unidad (aprueba, firma y deriva)"),
+    ("consulta", "Solo consulta"),
+]
+
+
+class RegistroForm(forms.Form):
+    nombres = _texto("Nombres", 120, True)
+    apellidos = _texto("Apellidos", 120, True)
+    correo = forms.EmailField(
+        label="Correo electrónico", help_text="Preferiblemente el institucional."
+    )
+    celular = _texto("Celular", 40)
+    unidad = forms.ModelChoiceField(
+        label="Unidad donde trabaja", queryset=None, empty_label="— Elija —"
+    )
+    cargo_solicitado = forms.ModelChoiceField(
+        label="Su cargo (si está en la lista)",
+        queryset=None,
+        required=False,
+        empty_label="— No está en la lista —",
+    )
+    cargo_texto = _texto("Si no está en la lista, escriba su cargo", 150)
+    rol_solicitado = forms.ChoiceField(
+        label="¿Qué hará en el sistema?", choices=ROLES, widget=forms.RadioSelect
+    )
+    firma_documentos = forms.BooleanField(
+        label="Firmo documentos (notas, informes)", required=False
+    )
+    observaciones = _area("Observaciones")
+    consentimiento = forms.BooleanField(
+        label="Autorizo el uso de estos datos para crear mi usuario en el sistema de pruebas."
+    )
+
+    def __init__(self, *args, **kwargs):
+        from apps.core.models import Cargo, Unidad
+
+        super().__init__(*args, **kwargs)
+        self.fields["unidad"].queryset = Unidad.objects.filter(activo=True).order_by("sigla")
+        self.fields["cargo_solicitado"].queryset = (
+            Cargo.objects.filter(activo=True, unidad__activo=True)
+            .select_related("unidad")
+            .order_by("unidad__sigla", "nombre")
+        )
+
+    def clean(self):
+        datos = super().clean()
+        cargo, unidad = datos.get("cargo_solicitado"), datos.get("unidad")
+        if cargo and unidad and cargo.unidad_id != unidad.pk:
+            self.add_error("cargo_solicitado", "Ese cargo es de otra unidad.")
+        if not cargo and not (datos.get("cargo_texto") or "").strip():
+            self.add_error("cargo_texto", "Elija su cargo de la lista o escríbalo.")
+        return datos
+
+    def datos_solicitud(self) -> dict:
+        d = self.cleaned_data
+        return {
+            campo: d[campo]
+            for campo in (
+                "nombres",
+                "apellidos",
+                "correo",
+                "celular",
+                "unidad",
+                "cargo_solicitado",
+                "cargo_texto",
+                "rol_solicitado",
+                "firma_documentos",
+                "observaciones",
+            )
+        }
+
+
+class EnlaceCompartidoForm(forms.Form):
+    tipo = forms.ChoiceField(label="Para qué")
+    nombre = forms.CharField(label="Nombre del enlace", max_length=120, required=False)
+    dias = forms.IntegerField(label="Vigencia (días)", min_value=1, max_value=90, initial=15)
+    max_envios = forms.IntegerField(
+        label="Máximo de envíos", min_value=1, max_value=1000, initial=200
+    )
+
+    def __init__(self, *args, tipos=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["tipo"].choices = list(tipos)
+
+
+class AprobarRegistroForm(forms.Form):
+    rol = forms.ChoiceField(label="Rol", choices=ROLES)
+    cargo = forms.ModelChoiceField(
+        label="Cargo existente", queryset=None, required=False, empty_label="— Crear cargo nuevo —"
+    )
+    tipo_ocupacion = forms.ChoiceField(label="Ocupa el cargo como", choices=[])
+    nuevo_cargo_nombre = forms.CharField(
+        label="Nombre del cargo nuevo", max_length=150, required=False
+    )
+    nuevo_cargo_unidad = forms.ModelChoiceField(
+        label="Unidad del cargo nuevo", queryset=None, required=False
+    )
+    nuevo_cargo_firma = forms.BooleanField(label="El cargo nuevo firma", required=False)
+    nuevo_cargo_ventanilla = forms.BooleanField(
+        label="El cargo nuevo es ventanilla", required=False
+    )
+
+    def __init__(self, *args, **kwargs):
+        from apps.core.models import Cargo, OcupacionCargo, Unidad
+
+        super().__init__(*args, **kwargs)
+        self.fields["cargo"].queryset = (
+            Cargo.objects.filter(activo=True)
+            .select_related("unidad")
+            .order_by("unidad__sigla", "nombre")
+        )
+        self.fields["nuevo_cargo_unidad"].queryset = Unidad.objects.filter(activo=True).order_by(
+            "sigla"
+        )
+        self.fields["tipo_ocupacion"].choices = OcupacionCargo.Tipo.choices
+
+    def clean(self):
+        datos = super().clean()
+        sin_nuevo = not (datos.get("nuevo_cargo_nombre") or "").strip() or not datos.get(
+            "nuevo_cargo_unidad"
+        )
+        if not datos.get("cargo") and sin_nuevo:
+            raise ValidationError(
+                "Elija un cargo existente o indique nombre y unidad del cargo nuevo."
+            )
+        return datos
+
+    def nuevo_cargo(self) -> dict | None:
+        d = self.cleaned_data
+        if d.get("cargo"):
+            return None
+        return {
+            "unidad": d["nuevo_cargo_unidad"],
+            "nombre": d["nuevo_cargo_nombre"],
+            "puede_firmar": d["nuevo_cargo_firma"],
+            "es_ventanilla": d["nuevo_cargo_ventanilla"],
+        }
