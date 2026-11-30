@@ -79,3 +79,20 @@ class ImportarForm(forms.Form):
 
     def clean_observaciones(self):
         return self._archivo("observaciones", ".csv")
+
+
+class ImportarUbicacionesForm(forms.Form):
+    archivo = forms.FileField(label="Planilla de direcciones y ubicación (.xlsx)")
+    simular = forms.BooleanField(
+        label="Solo simular (revisar sin guardar)", required=False, initial=True
+    )
+
+    def clean_archivo(self):
+        from django.conf import settings
+
+        archivo = self.cleaned_data["archivo"]
+        if not archivo.name.lower().endswith(".xlsx"):
+            raise forms.ValidationError("Debe ser un archivo .xlsx.")
+        if archivo.size > settings.IMPORTACION_MAX_MB * 1024 * 1024:
+            raise forms.ValidationError("El archivo supera el tamaño máximo permitido.")
+        return archivo

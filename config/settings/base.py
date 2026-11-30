@@ -19,6 +19,9 @@ env = environ.Env(
     INTEROP_HABILITADO=(bool, False),
     SESION_INACTIVIDAD_MIN=(int, 30),
     INSTITUCION_NOMBRE=(str, "Institución"),
+    SITIO_URL=(str, ""),
+    ENCUESTA_MAX_ENVIOS=(int, 10),
+    ENCUESTA_ESPERA_SEGUNDOS=(int, 60),
     INSTITUCION_SIGLA=(str, "INST"),
     PROXIES_CONFIABLES=(int, 0),
     SESION_MAXIMA_HORAS=(int, 10),
@@ -69,6 +72,7 @@ INSTALLED_APPS = [
     "apps.eventos",
     "apps.seguridad",
     "apps.institutos",
+    "apps.encuestas",
     "apps.api",
 ]
 
@@ -252,6 +256,14 @@ MAPA_TESELAS_ATRIBUCION = env("MAPA_TESELAS_ATRIBUCION")
 INSTITUCION_NOMBRE = env("INSTITUCION_NOMBRE")
 INSTITUCION_SIGLA = env("INSTITUCION_SIGLA")
 OTP_TOTP_ISSUER = INSTITUCION_SIGLA
+
+# Encuesta pública por enlace (apps.encuestas). SITIO_URL: dirección pública para armar
+# los enlaces (ej. https://gestion.ejemplo.bo); vacía = la del pedido, validada por
+# ALLOWED_HOSTS. Cada enlace admite ENCUESTA_MAX_ENVIOS envíos, con una espera mínima entre
+# envíos de ENCUESTA_ESPERA_SEGUNDOS.
+SITIO_URL = env("SITIO_URL")
+ENCUESTA_MAX_ENVIOS = env("ENCUESTA_MAX_ENVIOS")
+ENCUESTA_ESPERA_SEGUNDOS = env("ENCUESTA_ESPERA_SEGUNDOS")
 
 # Reglas de negocio
 CITE_RESERVA_HORAS = env("CITE_RESERVA_HORAS")

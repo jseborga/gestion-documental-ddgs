@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titulo %}Enlaces generados{% endblock %}
+{% block contenido %}
+<p><a href="{% url 'encuestas:panel' %}">← Encuesta a institutos</a></p>
+<h1>Enlaces generados ({{ generados|length }})</h1>
+<p class="mensaje warning">Copie y envíe cada enlace ahora: <strong>no se volverán a mostrar</strong>. Si pierde uno, genere otro (el anterior queda anulado). Envíelos por un canal directo al instituto, no a grupos públicos.</p>
+<table class="tabla">
+  <thead><tr><th>Instituto</th><th>Enlace</th><th>Vence</th><th></th></tr></thead>
+  <tbody>{% for inst, enlace, url in generados %}
+    <tr>
+      <td>{{ inst.nombre }}</td>
+      <td class="enlace-copiable" id="enlace-{{ enlace.pk }}">{{ url }}</td>
+      <td>{{ enlace.vence_en|date:"d/m/Y" }}</td>
+      <td><button type="button" class="boton-sec copiar" data-objetivo="enlace-{{ enlace.pk }}">Copiar</button></td>
+    </tr>
+  {% endfor %}</tbody>
+</table>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/copiar.js' %}"></script>{% endblock %}

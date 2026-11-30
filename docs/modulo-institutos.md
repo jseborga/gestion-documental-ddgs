@@ -165,3 +165,38 @@ docker exec -it <contenedor-web> python manage.py aproximar_ubicaciones
 Requiere `NOMINATIM_CONTACTO` (correo) e `INSTITUTOS_REGION_BUSQUEDA` (p. ej. «La Paz»). Las ubicaciones exactas se registran luego desde cada ficha: coordenadas, enlace completo de Google Maps o clic en el mapa.
 
 **Teléfonos de autoridades:** no se importan (`INSTITUTOS_CARGAR_TELEFONOS=False`). Activarlo solo con autorización expresa.
+
+
+## 12. Encuesta de datos a institutos (apps/encuestas)
+
+**Para qué.** Que cada instituto confirme o corrija sus datos sin tener usuario en el sistema.
+
+**Flujo.**
+1. En *Encuestas* (menú superior), quien edita las fichas de la unidad elige institutos (o «todos»), la vigencia (1–90 días) y genera los enlaces: en pantalla, para copiarlos, o en CSV.
+2. Envía cada enlace **solo** a su instituto (rector o responsable), por un canal directo.
+3. El instituto responde desde el celular: los datos no personales que ya hay vienen llenados (nombre, dirección, municipio, provincia, dependencia, carreras, ubicación). Puede corregir y reenviar mientras el enlace esté vigente.
+4. La respuesta queda **pendiente**. En la revisión se compara con la ficha y se aplican solo las partes elegidas. Cada cambio deja bitácora con la fuente «Encuesta #N». También se puede descartar con un motivo.
+
+**Controles.**
+- El token (256 bits) no se guarda: solo su huella SHA-256. El enlace se muestra una sola vez; si se pierde, se genera otro y el anterior queda anulado.
+- Vencimiento, revocación, máximo de envíos (`ENCUESTA_MAX_ENVIOS`) y espera entre envíos (`ENCUESTA_ESPERA_SEGUNDOS`).
+- La página pública lleva CSRF, `noindex` y `no-store`. Fuera del sitio solo se envía el origen (sin el token).
+- La página no muestra autoridades, teléfonos ni folio real. Las coordenadas se validan contra `INSTITUTOS_ZONA`.
+- El contacto del informante (dato personal) va en un campo separado y solo lo ve quien puede editar la ficha. Hay consentimiento expreso, aviso de privacidad y registro de la IP.
+- Ubicación con GPS: se sugiere «GPS en el sitio» solo si el celular informó una exactitud de 50 m o menos. Quien revisa decide.
+
+**Riesgos aceptados y decisiones pendientes.**
+- Quien tenga el enlace puede responder por el instituto. Las respuestas no se aplican sin revisión.
+- El token aparece en el registro de accesos del proxy (Traefik) y en el historial del navegador de quien responde.
+- Retención del contacto del informante: falta fijar el plazo (propuesta: borrarlo al cerrar la campaña).
+- El CSV de enlaces es sensible mientras los enlaces estén vigentes: no compartirlo.
+
+## 13. Coordenadas desde la planilla de direcciones
+
+*Importar planillas → 2. Coordenadas*, o `importar_ubicaciones --archivo X.xlsx --simular`.
+
+- Las columnas se buscan por encabezado (`UNIDAD ORGANIZACIONAL` o `NOMBRE`, `LATITUD`, `LONGITUD`).
+- Una coordenada sin punto (-16475475) se lee con 2 dígitos enteros (-16.475475). Es válido en todo el departamento, y el resultado se valida contra la zona.
+- Con 2 decimales o menos (error de más de ~1 km) se marca «Aproximada». Con más decimales, «Según planilla (sin verificar)».
+- Nunca reemplaza «GPS en el sitio» ni «Verificada en mapa».
+- Empareja por nombre exacto sin tildes. Lo que no empareja queda como observación.

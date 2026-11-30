@@ -20,9 +20,13 @@
       .filter(Boolean).join(" / ");
     div.appendChild(enlace);
     div.appendChild(lugar);
-    if (propiedades.precision === "aproximada_localidad") {
+    var avisos = {
+      aproximada_localidad: "Ubicación aproximada",
+      planilla_sin_verificar: "Ubicación según planilla, por verificar"
+    };
+    if (avisos[propiedades.precision]) {
       var aviso = document.createElement("em");
-      aviso.textContent = "Ubicación aproximada";
+      aviso.textContent = avisos[propiedades.precision];
       div.appendChild(aviso);
     }
     return div;

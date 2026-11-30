@@ -18,7 +18,7 @@ import re
 import unicodedata
 import zipfile
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import openpyxl
@@ -445,3 +445,128 @@ def leer_observaciones_csv(ruta: Path) -> list[tuple[int | None, str]]:
     except UnicodeDecodeError as error:
         raise ArchivoNoValido("El CSV de observaciones debe estar en UTF-8.") from error
     return filas[:2000]
+
+
+# --- Planilla de direcciones y ubicación (coordenadas) ---------------------------------
+
+
+@dataclass
+class UbicacionLeida:
+    fila: int
+    nombre: str
+    direccion: str
+    lat: Decimal
+    lon: Decimal
+    decimales: int  # decimales significativos del menos preciso de los dos valores
+    estado_bien: str = ""
+
+
+@dataclass
+class LecturaUbicaciones:
+    filas: list[UbicacionLeida]
+    observaciones: list[tuple[int, str]]
+    huella: str
+
+
+def clave_nombre(texto: str) -> str:
+    """Nombre comparable: sin tildes, mayúsculas, espacios y saltos de línea colapsados."""
+    return " ".join(normalizar(str(texto or "")).split())
+
+
+def coordenada_planilla(valor) -> tuple[Decimal, int] | None:
+    """Lee una coordenada; acepta -16.4955, '-16,4955' o el entero sin punto -164955.
+
+    Las planillas de origen guardan las coordenadas sin punto decimal. Se asume que la
+    parte entera tiene 2 dígitos (válido para latitudes y longitudes entre 10° y 99°, como
+    en todo el departamento de La Paz); quien llama valida el resultado contra la zona.
+    Devuelve (valor, decimales significativos) o None si la celda está vacía.
+    """
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    if isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)
+    texto = str(valor).strip().replace(",", ".")
+    if re.fullmatch(r"-?\d+", texto):
+        signo, digitos = ("-", texto[1:]) if texto.startswith("-") else ("", texto)
+        if len(digitos) > 2:
+            texto = f"{signo}{digitos[:2]}.{digitos[2:]}"
+    elif not re.fullmatch(r"-?\d{1,3}\.\d+", texto):
+        raise ValueError(f"coordenada no reconocida: {texto[:30]}")
+    numero = Decimal(texto)
+    decimales = len(texto.split(".")[1].rstrip("0")) if "." in texto else 0
+    return numero, decimales
+
+
+def _columnas_ubicacion(filas) -> tuple[int, dict[str, int]]:
+    """Ubica las columnas por su encabezado en las primeras filas (no por posición fija)."""
+    columnas: dict[str, int] = {}
+    ultima = -1
+    for indice, fila in enumerate(filas[:10]):
+        for col, celda in enumerate(fila):
+            texto = clave_nombre(limpio(celda))
+            if not texto:
+                continue
+            clave = None
+            if texto.startswith(("UNIDAD ORGANIZACIONAL", "NOMBRE")):
+                clave = "nombre"
+            elif texto.startswith("LATITUD"):
+                clave = "lat"
+            elif texto.startswith("LONGITUD"):
+                clave = "lon"
+            elif texto.startswith("DIRECCION"):
+                clave = "direccion"
+            elif texto.startswith("ESTADO"):
+                clave = "estado"
+            if clave and clave not in columnas:
+                columnas[clave] = col
+                ultima = max(ultima, indice)
+    faltan = {"nombre", "lat", "lon"} - columnas.keys()
+    if faltan:
+        raise ArchivoNoValido(
+            "No se encontraron los encabezados de "
+            + ", ".join(sorted(faltan))
+            + " (se esperan 'UNIDAD ORGANIZACIONAL' o 'NOMBRE', 'LATITUD' y 'LONGITUD')."
+        )
+    return ultima + 1, columnas
+
+
+def leer_ubicaciones(ruta: Path) -> LecturaUbicaciones:
+    libro = _abrir(ruta)
+    try:
+        hoja = libro.worksheets[0]
+        filas = list(hoja.iter_rows(max_row=MAX_FILAS, values_only=True))
+    finally:
+        libro.close()
+    inicio, col = _columnas_ubicacion(filas)
+    leidas: list[UbicacionLeida] = []
+    observaciones: list[tuple[int, str]] = []
+
+    def celda(fila, clave):
+        indice = col.get(clave)
+        return fila[indice] if indice is not None and indice < len(fila) else None
+
+    for numero_fila, fila in enumerate(filas[inicio:], start=inicio + 1):
+        nombre = " ".join(limpio(celda(fila, "nombre")).split())
+        if not nombre:
+            continue
+        try:
+            lat = coordenada_planilla(celda(fila, "lat"))
+            lon = coordenada_planilla(celda(fila, "lon"))
+        except (ValueError, InvalidOperation) as error:
+            observaciones.append((numero_fila, f"{nombre[:60]}: {error}."))
+            continue
+        if lat is None or lon is None:
+            observaciones.append((numero_fila, f"{nombre[:60]}: sin coordenadas."))
+            continue
+        leidas.append(
+            UbicacionLeida(
+                fila=numero_fila,
+                nombre=nombre,
+                direccion=" ".join(limpio(celda(fila, "direccion")).split()),
+                lat=lat[0],
+                lon=lon[0],
+                decimales=min(lat[1], lon[1]),
+                estado_bien=limpio(celda(fila, "estado")),
+            )
+        )
+    return LecturaUbicaciones(filas=leidas, observaciones=observaciones, huella=huella(ruta))

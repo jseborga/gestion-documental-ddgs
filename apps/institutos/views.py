@@ -23,7 +23,7 @@ from apps.seguridad.permisos import Accion, puede
 from apps.seguridad.red import ip_cliente
 
 from . import importador, selectors, services
-from .forms import FiltroForm, ImportarForm, UbicacionForm
+from .forms import FiltroForm, ImportarForm, ImportarUbicacionesForm, UbicacionForm
 from .models import Instituto
 from .tareas import EVENTO_APROXIMAR
 
@@ -212,6 +212,10 @@ def importar(request):
                     "No se pudo procesar el archivo. Verifique que sea la planilla correcta "
                     "(formato v1) o use la importación por comando para ver el detalle.",
                 )
+    return _pagina_importar(request, form=form, informe=informe)
+
+
+def _pagina_importar(request, *, form=None, informe=None, form_ubicaciones=None, informe_ub=None):
     ultima_aproximacion = bitacora_lectura.ultimo_de(
         ["ubicaciones_aproximadas", "ubicaciones_aproximadas_error"]
     )
@@ -220,13 +224,14 @@ def importar(request):
         request,
         "institutos/importar.html",
         {
+            "form_ubicaciones": form_ubicaciones or ImportarUbicacionesForm(),
+            "informe_ubicaciones": informe_ub,
+            "ultima_ubicaciones": bitacora_lectura.ultimo("ubicaciones_importadas"),
             "ultima_aproximacion_texto": detalle.get("resumen") or detalle.get("error", ""),
-            "form": form,
+            "form": form or ImportarForm(),
             "informe": informe,
             "ultima_importacion": bitacora_lectura.ultimo("institutos_importados"),
-            "ultima_aproximacion": bitacora_lectura.ultimo_de(
-                ["ubicaciones_aproximadas", "ubicaciones_aproximadas_error"]
-            ),
+            "ultima_aproximacion": ultima_aproximacion,
             "aproximacion_en_curso": EventoOutbox.objects.filter(
                 tipo=EVENTO_APROXIMAR, procesado_en__isnull=True, intentos__lt=5
             ).exists(),
@@ -234,6 +239,30 @@ def importar(request):
             "contacto_configurado": bool(settings.NOMINATIM_CONTACTO),
         },
     )
+
+
+@login_required
+@require_http_methods(["POST"])
+def importar_ubicaciones(request):
+    _exigir_administrador(request)
+    informe = None
+    form = ImportarUbicacionesForm(request.POST, request.FILES)
+    if form.is_valid():
+        with tempfile.TemporaryDirectory(prefix="ubicaciones-") as carpeta:
+            try:
+                ruta = _guardar_temporal(form.cleaned_data["archivo"], Path(carpeta), "u.xlsx")
+                informe = services.importar_ubicaciones(
+                    lectura=importador.leer_ubicaciones(ruta),
+                    actor=request.user,
+                    ip=ip_cliente(request),
+                    simular=form.cleaned_data["simular"],
+                )
+            except importador.ArchivoNoValido as error:
+                form.add_error(None, str(error))
+            except Exception:
+                logger.exception("Error al importar la planilla de ubicaciones")
+                form.add_error(None, "No se pudo procesar el archivo. Verifique el formato.")
+    return _pagina_importar(request, form_ubicaciones=form, informe_ub=informe)
 
 
 @login_required

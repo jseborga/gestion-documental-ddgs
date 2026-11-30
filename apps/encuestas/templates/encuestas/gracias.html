@@ -1,0 +1,9 @@
+{% extends "encuestas/base_publica.html" %}
+{% block titulo %}Respuesta recibida{% endblock %}
+{% block contenido %}
+<section class="tarjeta">
+  <h1>¡Gracias!</h1>
+  <p>Recibimos la información de <strong>{{ instituto.nombre }}</strong>. El personal de {{ institucion }} la revisará antes de actualizar el registro.</p>
+  <p class="nota">Si necesita corregir algo, vuelva a abrir el mismo enlace y envíe de nuevo.</p>
+</section>
+{% endblock %}

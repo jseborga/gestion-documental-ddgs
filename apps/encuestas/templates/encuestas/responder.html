@@ -1,0 +1,40 @@
+{% extends "encuestas/base_publica.html" %}
+{% load static %}
+{% block titulo %}Encuesta: {{ instituto.nombre }}{% endblock %}
+{% block cabecera %}{% if teselas %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endif %}{% endblock %}
+{% block contenido %}
+<h1>Actualización de datos del instituto</h1>
+<p class="destacado">{{ instituto.nombre }}</p>
+<section class="tarjeta">
+  <p>Le pedimos confirmar o corregir los datos de su instituto. Lo que ya tenemos aparece llenado: <strong>revíselo y corrija lo que no esté bien</strong>. Deje en blanco lo que no sepa.</p>
+  <p class="nota"><strong>Privacidad.</strong> Este enlace es solo para su instituto: no lo publique. Las respuestas las revisa el personal de {{ institucion }} antes de actualizar cualquier registro. Sus datos de contacto se usan únicamente para verificar la información y no se publican. Se registra la fecha y la dirección IP del envío por seguridad.</p>
+  <p class="nota">Puede enviar correcciones más de una vez mientras el enlace esté vigente (hasta el {{ enlace.vence_en|date:"d/m/Y" }}); se considera la última.{% if enlace.envios %} Ya se recibieron {{ enlace.envios }} envío(s) desde este enlace.{% endif %}</p>
+</section>
+
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% if form.errors %}<p class="mensaje error">Revise los campos marcados en rojo.</p>{% endif %}
+  {{ form.non_field_errors }}
+
+  {% for clave, titulo, campos in form.secciones %}
+  <fieldset class="tarjeta" id="seccion-{{ clave }}"><legend>{{ titulo }}</legend>
+    {% if clave == "ubicacion" %}
+    <p class="nota">Si está en el instituto, use el botón: toma la ubicación del GPS de su celular. También puede tocar el mapa o pegar un enlace de Google Maps.</p>
+    <button type="button" id="boton-gps" class="boton-sec" hidden>Usar mi ubicación actual (GPS)</button>
+    <p id="estado-gps" class="nota" role="status"></p>
+    {% if teselas %}<div id="mapa-encuesta" class="mapa pequeno" data-teselas="{{ teselas }}" data-atribucion="{{ atribucion }}" data-lat="{{ instituto.lat|default_if_none:'' }}" data-lon="{{ instituto.lon|default_if_none:'' }}"></div>{% endif %}
+    {{ form.precision_m }}
+    {% elif clave == "informante" %}
+    <p class="nota">Dato personal: solo para comunicarnos con usted si hay dudas sobre lo enviado.</p>
+    {% endif %}
+    {% for campo in campos %}{% include "encuestas/_campo.html" %}{% endfor %}
+  </fieldset>
+  {% endfor %}
+
+  <button type="submit" class="enviar">Enviar respuestas</button>
+</form>
+{% endblock %}
+{% block scripts %}
+{% if teselas %}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>{% endif %}
+<script src="{% static 'js/encuesta.js' %}"></script>
+{% endblock %}

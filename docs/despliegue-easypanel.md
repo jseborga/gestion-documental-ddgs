@@ -49,7 +49,11 @@ Por defecto el Compose trae **su propio SeaweedFS** (servicio `s3`, `S3_ENDPOINT
    ALERTAS_EMAIL=<correo del administrador>
    EMAIL_URL=smtp+tls://usuario:clave@servidor-smtp:587
    MFA_OBLIGATORIO_TODOS=True
+   SITIO_URL=https://<dominio público>
    ```
+
+   - `INSTITUCION_NOMBRE` aparece en la encuesta pública y en el aviso de privacidad: si falta, se muestra «Institución».
+   - `SITIO_URL` arma los enlaces de la encuesta; vacío, se usa el dominio con que se abrió el panel.
 
    - `DJANGO_SETTINGS_MODULE` no hace falta: el Compose de EasyPanel fuerza producción.
    - `PROXIES_CONFIABLES` vale 1 en producción (Traefik de EasyPanel); no cambiarlo salvo otra topología.

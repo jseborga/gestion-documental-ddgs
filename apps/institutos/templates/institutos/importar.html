@@ -28,8 +28,24 @@
   {% if ultima_importacion %}<p class="nota">Última importación: {{ ultima_importacion.creado_en|date:"d/m/Y H:i" }} por {{ ultima_importacion.actor_nombre|default:"—" }} — {{ ultima_importacion.despues.resumen }}</p>{% endif %}
 </section>
 
+<section class="tarjeta" id="coordenadas">
+  <h2>2. Coordenadas desde la planilla de direcciones</h2>
+  <p class="nota">Planilla con columnas «UNIDAD ORGANIZACIONAL» (o «NOMBRE»), «LATITUD» y «LONGITUD». Acepta coordenadas sin punto decimal (-16475475 se lee como -16.475475). Empareja por nombre exacto (sin distinguir tildes); no crea institutos. Las coordenadas con 2 decimales o menos se marcan como aproximadas; las demás como «según planilla (sin verificar)». No reemplaza ubicaciones verificadas.</p>
+  {% if informe_ubicaciones %}
+  <p class="mensaje {% if informe_ubicaciones.simulacion %}warning{% endif %}">{{ informe_ubicaciones.resumen }}</p>
+  {% if informe_ubicaciones.observaciones %}<ul>{% for fila, texto in informe_ubicaciones.observaciones %}<li><strong>Fila {{ fila }}</strong> · {{ texto }}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
+  <form method="post" action="{% url 'institutos:importar_ubicaciones' %}#coordenadas" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form_ubicaciones.non_field_errors }}
+    {{ form_ubicaciones.as_p }}
+    <button type="submit">Procesar coordenadas</button>
+  </form>
+  {% if ultima_ubicaciones %}<p class="nota">Última carga: {{ ultima_ubicaciones.creado_en|date:"d/m/Y H:i" }} por {{ ultima_ubicaciones.actor_nombre|default:"—" }} — {{ ultima_ubicaciones.despues.resumen }}</p>{% endif %}
+</section>
+
 <section class="tarjeta">
-  <h2>2. Ubicación aproximada por municipio (opcional)</h2>
+  <h2>3. Ubicación aproximada por municipio (opcional)</h2>
   <p>{{ sin_ubicacion }} institutos sin ubicación. Esta opción los ubica en el centro de su municipio (OpenStreetMap), marcados como <strong>aproximados</strong> en el mapa. Las ubicaciones exactas se registran después desde cada ficha.</p>
   {% if not contacto_configurado %}
     <p class="mensaje warning">Falta configurar NOMINATIM_CONTACTO (correo de contacto que exige OpenStreetMap) en las variables del servidor.</p>

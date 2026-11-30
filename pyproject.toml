@@ -80,3 +80,9 @@ source_modules = [
     "apps.eventos.services",
 ]
 forbidden_modules = ["apps.seguridad"]
+
+[[tool.importlinter.contracts]]
+name = "Institutos no depende de la encuesta (la encuesta usa sus servicios, no al revés)"
+type = "forbidden"
+source_modules = ["apps.institutos", "apps.core", "apps.seguridad"]
+forbidden_modules = ["apps.encuestas"]

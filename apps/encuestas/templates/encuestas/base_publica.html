@@ -1,0 +1,16 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block titulo %}Encuesta de datos{% endblock %} · {{ institucion }}</title>
+  <link rel="stylesheet" href="{% static 'css/base.css' %}">
+  {% block cabecera %}{% endblock %}
+</head>
+<body>
+  <header class="barra"><span class="marca">{{ institucion }}</span></header>
+  <main class="contenido encuesta">{% block contenido %}{% endblock %}</main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

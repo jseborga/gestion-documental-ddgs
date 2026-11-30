@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block titulo %}Encuesta a institutos{% endblock %}
+{% block contenido %}
+<h1>Encuesta de datos a institutos</h1>
+<section class="tarjeta">
+  <h2>Generar enlaces</h2>
+  <p class="nota">Cada instituto recibe su propio enlace: quien lo tenga puede responder sin usuario ni contraseña, así que envíelo solo al instituto (rector o responsable). Generar un enlace nuevo <strong>anula el anterior</strong> de ese instituto. El enlace solo se muestra una vez: el sistema guarda su huella, no el enlace. Cada enlace admite hasta {{ max_envios }} envíos.</p>
+  <form method="post" action="{% url 'encuestas:generar' %}">
+    {% csrf_token %}
+    <label class="casilla"><input type="checkbox" name="todos" value="on"> Todos los institutos de la lista (o marque abajo cuáles)</label>
+    <label for="id_dias">Vigencia (días)</label><input type="number" name="dias" id="id_dias" value="30" min="1" max="90">
+    <label for="id_formato">Entregar como</label>
+    <select name="formato" id="id_formato"><option value="pantalla">Lista en pantalla (para copiar)</option><option value="csv">Archivo CSV (abre en Excel)</option></select>
+    <table class="tabla">
+      <thead><tr><th></th><th>N°</th><th>Instituto</th><th>Enlace vigente</th><th class="numero">Respuestas</th><th class="numero">Por revisar</th><th></th></tr></thead>
+      <tbody>
+      {% for inst, enlace in filas %}
+        <tr>
+          <td><input type="checkbox" name="institutos" value="{{ inst.pk }}" aria-label="Elegir {{ inst.nombre }}"></td>
+          <td>{{ inst.numero|default:"" }}</td>
+          <td><a href="{% url 'institutos:ficha' inst.pk %}">{{ inst.nombre }}</a></td>
+          <td>{% if enlace %}hasta {{ enlace.vence_en|date:"d/m/Y" }} · {{ enlace.envios }} envío(s){% else %}<span class="nota">sin enlace</span>{% endif %}</td>
+          <td class="numero">{{ inst.respuestas }}</td>
+          <td class="numero">{% if inst.pendientes %}<strong>{{ inst.pendientes }}</strong>{% else %}0{% endif %}</td>
+          <td>{% if enlace %}<button type="submit" form="revocar-{{ enlace.pk }}" class="enlace-rojo">Revocar</button>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button type="submit">Generar enlaces</button>
+  </form>
+  {% for inst, enlace in filas %}{% if enlace %}<form method="post" action="{% url 'encuestas:revocar' enlace.pk %}" id="revocar-{{ enlace.pk }}" hidden>{% csrf_token %}</form>{% endif %}{% endfor %}
+</section>
+
+<section class="tarjeta">
+  <h2>Respuestas recibidas</h2>
+  {% if recientes %}
+  <table class="tabla">
+    <thead><tr><th>Fecha</th><th>Instituto</th><th>Estado</th><th></th></tr></thead>
+    <tbody>{% for r in recientes %}
+      <tr><td>{{ r.creado_en|date:"d/m/Y H:i" }}</td><td>{{ r.instituto.nombre }}</td><td>{{ r.get_estado_display }}</td><td><a href="{% url 'encuestas:respuesta' r.pk %}">Revisar</a></td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="nota">Todavía no hay respuestas.</p>{% endif %}
+</section>
+{% endblock %}

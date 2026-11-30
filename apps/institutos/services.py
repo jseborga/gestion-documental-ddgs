@@ -347,3 +347,227 @@ def aproximar_ubicaciones(
             )
         informe.ubicados += 1
     return informe
+
+
+# --- Importación de coordenadas (planilla de direcciones y ubicación) ------------------
+
+# Una ubicación ya verificada no se reemplaza con una de planilla.
+_PRECISION_VERIFICADA = {Precision.GPS_SITIO, Precision.VERIFICADA_MAPA}
+DECIMALES_MINIMOS_PLANILLA = 3  # con 2 decimales o menos el error supera ~1 km
+
+
+@dataclass
+class InformeUbicaciones:
+    registradas: int = 0
+    aproximadas: int = 0
+    sin_cambio: int = 0
+    conservadas_verificadas: int = 0
+    observaciones: list[tuple[int, str]] = field(default_factory=list)
+    simulacion: bool = False
+
+    def resumen(self) -> str:
+        modo = "SIMULACIÓN (no se guardó nada)" if self.simulacion else "Importación aplicada"
+        return (
+            f"{modo}: {self.registradas} ubicaciones registradas "
+            f"({self.aproximadas} de baja precisión, marcadas como aproximadas), "
+            f"{self.sin_cambio} sin cambio, {self.conservadas_verificadas} ya verificadas "
+            f"conservadas, {len(self.observaciones)} observaciones."
+        )
+
+
+def importar_ubicaciones(*, lectura, actor=None, ip=None, simular=False) -> InformeUbicaciones:
+    """Registra las coordenadas de la planilla emparejando por nombre exacto (sin tildes).
+
+    No crea institutos ni cambia otros datos: lo que no empareja queda en observaciones.
+    """
+    from .importador import clave_nombre
+
+    informe = InformeUbicaciones(simulacion=simular, observaciones=list(lectura.observaciones))
+    por_nombre: dict[str, list[Instituto]] = {}
+    for inst in Instituto.objects.all():
+        por_nombre.setdefault(clave_nombre(inst.nombre), []).append(inst)
+    try:
+        with transaction.atomic():
+            for leida in lectura.filas:
+                candidatos = por_nombre.get(clave_nombre(leida.nombre), [])
+                if len(candidatos) != 1:
+                    motivo = (
+                        "no coincide con ningún instituto"
+                        if not candidatos
+                        else ("coincide con más de un instituto")
+                    )
+                    informe.observaciones.append((leida.fila, f"{leida.nombre[:70]}: {motivo}."))
+                    continue
+                instituto = candidatos[0]
+                lat, lon = leida.lat.quantize(SEIS), leida.lon.quantize(SEIS)
+                if instituto.lat == lat and instituto.lon == lon:
+                    informe.sin_cambio += 1
+                    continue
+                if instituto.precision in _PRECISION_VERIFICADA:
+                    informe.conservadas_verificadas += 1
+                    informe.observaciones.append(
+                        (
+                            leida.fila,
+                            f"{leida.nombre[:70]}: ya tiene ubicación verificada; "
+                            "se conserva (la de la planilla difiere).",
+                        )
+                    )
+                    continue
+                baja = leida.decimales < DECIMALES_MINIMOS_PLANILLA
+                try:
+                    registrar_ubicacion(
+                        instituto=instituto,
+                        lat=lat,
+                        lon=lon,
+                        precision=Precision.APROXIMADA if baja else Precision.PLANILLA,
+                        fuente=f"Planilla de direcciones (fila {leida.fila})",
+                        actor=actor,
+                        ip=ip,
+                    )
+                except ValidationError:
+                    informe.observaciones.append(
+                        (
+                            leida.fila,
+                            f"{leida.nombre[:70]}: coordenadas {lat}, {lon} fuera "
+                            "de la zona de trabajo; revise la planilla.",
+                        )
+                    )
+                    continue
+                informe.registradas += 1
+                informe.aproximadas += int(baja)
+            bitacora.registrar(
+                accion="ubicaciones_importadas",
+                actor=actor,
+                objeto_tipo="importacion",
+                objeto_id="ubicaciones",
+                despues={"resumen": informe.resumen(), "huella_sha256": lectura.huella},
+                ip=ip,
+            )
+            if simular:
+                raise _Revertir
+    except _Revertir:
+        pass
+    return informe
+
+
+# --- Edición puntual (la usan la ficha y la revisión de encuestas) ----------------------
+
+CAMPOS_GENERALES = ("direccion", "municipio", "provincia", "dependencia")
+
+
+def _registrar_cambio(accion: str, instituto, antes, despues, actor, ip, fuente: str) -> None:
+    bitacora.registrar(
+        accion=accion,
+        actor=actor,
+        objeto=instituto,
+        antes=antes,
+        despues={**despues, "fuente": fuente[:200]},
+        ip=ip,
+    )
+    eventos.publicar(
+        tipo=f"institutos.{accion}",
+        agregado="instituto",
+        agregado_id=instituto.pk,
+        payload={"campos": sorted(despues)},
+    )
+
+
+@transaction.atomic
+def actualizar_datos_generales(*, instituto, cambios: dict, actor=None, ip=None, fuente="") -> list:
+    """Cambia solo los campos permitidos que realmente difieren; devuelve los cambiados."""
+    instituto = Instituto.objects.select_for_update().get(pk=instituto.pk)
+    antes, despues = {}, {}
+    for campo, valor in cambios.items():
+        if campo not in CAMPOS_GENERALES:
+            raise ValidationError({campo: "Campo no editable por esta vía."})
+        valor = (valor or "").strip()
+        if campo == "dependencia" and valor not in Instituto.Dependencia.values:
+            raise ValidationError({campo: "Dependencia no válida."})
+        if not valor or getattr(instituto, campo) == valor:
+            continue
+        antes[campo], despues[campo] = getattr(instituto, campo), valor
+        setattr(instituto, campo, valor)
+    if despues:
+        instituto.full_clean()
+        instituto.save(update_fields=[*despues, "actualizado_en"])
+        _registrar_cambio(
+            "datos_generales_actualizados", instituto, antes, despues, actor, ip, fuente
+        )
+    return sorted(despues)
+
+
+@transaction.atomic
+def registrar_matricula(
+    *, instituto, anio: int, estudiantes: int, fuente: str, actor=None, ip=None
+) -> Matricula:
+    if not 2000 <= anio <= 2100 or not 0 <= estudiantes <= 100000:
+        raise ValidationError("Gestión o número de estudiantes fuera de rango.")
+    matricula, creada = Matricula.objects.update_or_create(
+        instituto=instituto,
+        anio=anio,
+        mes=None,
+        fuente=fuente[:100],
+        defaults={"estudiantes": estudiantes},
+    )
+    _registrar_cambio(
+        "matricula_registrada",
+        instituto,
+        None,
+        {"anio": anio, "estudiantes": estudiantes, "nueva": creada},
+        actor,
+        ip,
+        fuente,
+    )
+    return matricula
+
+
+@transaction.atomic
+def guardar_derecho_propietario(
+    *,
+    instituto,
+    estado: str,
+    folio_real: str = "",
+    detalle: str = "",
+    actor=None,
+    ip=None,
+    fuente: str = "",
+) -> DerechoPropietario:
+    if estado not in DerechoPropietario.Estado.values:
+        raise ValidationError({"estado": "Estado no válido."})
+    derecho, _ = DerechoPropietario.objects.select_for_update().get_or_create(instituto=instituto)
+    antes = {"estado": derecho.estado, "folio_real": derecho.folio_real}
+    derecho.estado = estado
+    if folio_real.strip():
+        derecho.folio_real = folio_real.strip()[:40]
+    if detalle.strip():
+        derecho.detalle = (f"{derecho.detalle}\n" if derecho.detalle else "") + detalle.strip()
+    derecho.save()
+    _registrar_cambio(
+        "derecho_propietario_actualizado",
+        instituto,
+        antes,
+        {"estado": derecho.estado, "folio_real": derecho.folio_real},
+        actor,
+        ip,
+        fuente,
+    )
+    return derecho
+
+
+@transaction.atomic
+def agregar_carreras(*, instituto, nombres: list[str], actor=None, ip=None, fuente="") -> list:
+    """Agrega las carreras que faltan (sin distinguir mayúsculas). No da de baja ninguna."""
+    existentes = {c.nombre.casefold(): c for c in instituto.carreras.all()}
+    agregadas = []
+    for nombre in nombres:
+        nombre = " ".join(nombre.split())[:200]
+        clave = nombre.casefold()
+        if not nombre or clave in existentes:
+            continue
+        existentes[clave] = Carrera.objects.create(instituto=instituto, nombre=nombre)
+        agregadas.append(nombre)
+    if agregadas:
+        _registrar_cambio(
+            "carreras_agregadas", instituto, None, {"carreras": agregadas}, actor, ip, fuente
+        )
+    return agregadas

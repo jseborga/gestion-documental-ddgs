@@ -18,6 +18,7 @@ class Precision(models.TextChoices):
     GPS_SITIO = "gps_sitio", "GPS en el sitio"
     VERIFICADA_MAPA = "verificada_mapa", "Verificada en mapa"
     APROXIMADA = "aproximada_localidad", "Aproximada (localidad o municipio)"
+    PLANILLA = "planilla_sin_verificar", "Según planilla (sin verificar)"
     PENDIENTE = "pendiente", "Pendiente"
 
 

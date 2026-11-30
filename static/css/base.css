@@ -1,4 +1,5 @@
 :root { --azul: #1f4e79; --gris: #f3f5f8; --borde: #d0d7e2; --rojo: #a4262c; --ambar: #8a5a00; }
+[hidden] { display: none !important; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1b1f24; background: var(--gris); }
 .barra { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .6rem 1rem; background: var(--azul); color: #fff; }
@@ -39,3 +40,18 @@ button, .boton { margin-top: 1rem; padding: .55rem 1.1rem; background: var(--azu
 .datos dt { font-weight: 600; } .datos dd { margin: 0; }
 .columnas { columns: 2; }
 @media (max-width: 700px) { .datos { grid-template-columns: 1fr; } .columnas { columns: 1; } .tabla { font-size: .85rem; } }
+/* Encuesta pública (pensada para celular) */
+.encuesta { max-width: 720px; }
+.encuesta fieldset { border: 1px solid var(--borde); }
+.encuesta legend { font-weight: 700; color: var(--azul); padding: 0 .3rem; }
+.encuesta .campo { margin-bottom: .6rem; }
+.encuesta input[type=text], .encuesta input[type=email], .encuesta input[type=number], .encuesta select, .encuesta textarea { width: 100%; padding: .55rem; border: 1px solid var(--borde); border-radius: 6px; font-size: 1rem; font-family: inherit; }
+.encuesta .casilla { font-weight: 400; display: flex; gap: .5rem; align-items: flex-start; }
+.encuesta ul { list-style: none; padding-left: 0; }
+.encuesta .con-error input, .encuesta .con-error select, .encuesta .con-error textarea { border-color: var(--rojo); }
+.destacado { font-size: 1.15rem; font-weight: 700; }
+.boton-sec { background: #fff; color: var(--azul); border: 1px solid var(--azul); }
+.enviar { width: 100%; padding: .8rem; font-size: 1.1rem; margin-bottom: 2rem; }
+.enlace-copiable { font-family: ui-monospace, monospace; font-size: .8rem; word-break: break-all; }
+.comparacion td:nth-child(3) { background: #fffbea; }
+.enlace-rojo { background: none; color: var(--rojo); border: 0; margin: 0; padding: 0; text-decoration: underline; font-size: .9rem; }

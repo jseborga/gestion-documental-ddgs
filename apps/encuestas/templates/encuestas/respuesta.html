@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titulo %}Respuesta de encuesta #{{ resp.pk }}{% endblock %}
+{% block contenido %}
+<p><a href="{% url 'encuestas:panel' %}">← Encuesta a institutos</a> · <a href="{% url 'institutos:ficha' inst.pk %}">Ficha del instituto</a></p>
+<h1>Respuesta #{{ resp.pk }}: {{ inst.nombre }}</h1>
+<p>Recibida el {{ resp.creado_en|date:"d/m/Y H:i" }} · <strong>{{ resp.get_estado_display }}</strong>{% if resp.revisado_por %} por {{ resp.revisado_por.get_username }} el {{ resp.revisado_en|date:"d/m/Y H:i" }}{% endif %}{% if resp.partes_aplicadas %} · aplicado: {{ resp.partes_aplicadas|join:", " }}{% endif %}</p>
+{% if resp.nota_revision %}<p class="nota">Nota: {{ resp.nota_revision }}</p>{% endif %}
+
+<section class="tarjeta">
+  <h2>Comparación con la ficha</h2>
+  <p class="nota">Lo declarado por el instituto no está verificado. Aplique solo lo que considere correcto; el resto queda como información de la respuesta.</p>
+  <table class="tabla comparacion">
+    <thead><tr><th>Dato</th><th>En la ficha</th><th>Declarado</th></tr></thead>
+    <tbody>{% for etiqueta, actual, declarado in comparacion %}
+      <tr><td>{{ etiqueta }}</td><td>{{ actual|default:"—" }}</td><td>{{ declarado|default:"—" }}</td></tr>
+    {% endfor %}
+      <tr><td>Carreras</td><td>{{ carreras_actuales|join:"; "|default:"—" }}</td><td>{{ resp.datos.carreras|linebreaksbr|default:"—" }}</td></tr>
+      {% if resp.metodo_ubicacion %}<tr><td>Cómo obtuvo la ubicación</td><td></td><td>{{ resp.metodo_ubicacion }}{% if resp.precision_m %} (±{{ resp.precision_m }} m){% endif %}</td></tr>{% endif %}
+    </tbody>
+  </table>
+</section>
+
+<section class="tarjeta">
+  <h2>Otros datos declarados</h2>
+  <dl class="datos">
+    <dt>Ubicación correcta</dt><dd>{{ resp.datos.ubicacion_correcta|default:"—" }}</dd>
+    <dt>Teléfono del instituto</dt><dd>{{ resp.datos.telefono_institucional|default:"—" }}</dd>
+    <dt>Correo del instituto</dt><dd>{{ resp.datos.correo_institucional|default:"—" }}</dd>
+    <dt>Resolución Ministerial</dt><dd>{{ resp.datos.resolucion|default:"—" }}</dd>
+    <dt>Mujeres inscritas</dt><dd>{{ resp.datos.estudiantes_mujeres|default_if_none:"—" }}</dd>
+    <dt>Docentes / administrativos</dt><dd>{{ resp.datos.docentes|default_if_none:"—" }} / {{ resp.datos.administrativos|default_if_none:"—" }}</dd>
+    <dt>Superficie terreno / construida (m²)</dt><dd>{{ resp.datos.superficie_terreno_m2|default_if_none:"—" }} / {{ resp.datos.superficie_construida_m2|default_if_none:"—" }}</dd>
+    <dt>Estado de la infraestructura</dt><dd>{{ resp.datos.estado_infraestructura|default:"—" }}</dd>
+    <dt>Servicios</dt><dd>{{ resp.datos.servicios|join:", "|default:"—" }}</dd>
+    <dt>Necesidades de infraestructura</dt><dd>{{ resp.datos.necesidades_infraestructura|linebreaksbr|default:"—" }}</dd>
+    <dt>Estado del equipamiento</dt><dd>{{ resp.datos.estado_equipamiento|default:"—" }}</dd>
+    <dt>Bienes en desuso</dt><dd>{{ resp.datos.activos_en_desuso|linebreaksbr|default:"—" }}</dd>
+    <dt>Equipamiento que falta</dt><dd>{{ resp.datos.necesidades_equipamiento|linebreaksbr|default:"—" }}</dd>
+    <dt>Proyectos en curso</dt><dd>{{ resp.datos.proyectos_en_curso|linebreaksbr|default:"—" }}</dd>
+    <dt>Proyectos requeridos</dt><dd>{{ resp.datos.proyectos_requeridos|linebreaksbr|default:"—" }}</dd>
+    <dt>Observaciones</dt><dd>{{ resp.datos.observaciones|linebreaksbr|default:"—" }}</dd>
+  </dl>
+</section>
+
+{% if contacto %}
+<section class="tarjeta">
+  <h2>Informante <span class="nota">(dato personal: solo para verificar)</span></h2>
+  <dl class="datos">
+    <dt>Nombre</dt><dd>{{ contacto.informante_nombre|default:"—" }}</dd>
+    <dt>Cargo</dt><dd>{{ contacto.informante_cargo|default:"—" }}</dd>
+    <dt>Teléfono</dt><dd>{{ contacto.informante_telefono|default:"—" }}</dd>
+    <dt>Correo</dt><dd>{{ contacto.informante_correo|default:"—" }}</dd>
+  </dl>
+</section>
+{% endif %}
+
+{% if form_aplicar %}
+<section class="tarjeta">
+  <h2>Aplicar a la ficha</h2>
+  <form method="post" action="{% url 'encuestas:aplicar' resp.pk %}">
+    {% csrf_token %}
+    {{ form_aplicar.as_p }}
+    <button type="submit">Aplicar lo marcado</button>
+  </form>
+  <h3>O descartar</h3>
+  <form method="post" action="{% url 'encuestas:descartar' resp.pk %}">
+    {% csrf_token %}
+    {{ form_descartar.as_p }}
+    <button type="submit" class="boton-sec">Descartar respuesta</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
