@@ -117,6 +117,7 @@ def test_importar_crea_pendientes_y_omite_repetidos(base, admin_client):
                 cargo=fg.etiqueta_cargo(base["cargos_otra"]["tec"]),
             ),
             _fila(base, correo="z@ejemplo.bo", cargo=fg.NO_ESTA, cargo_texto="Chofer", firma="No"),
+            _fila(base, correo="sin@ejemplo.bo", consentimiento=""),  # sin autorización
         ]
     )
     simulacion = admin_client.post(
@@ -132,6 +133,7 @@ def test_importar_crea_pendientes_y_omite_repetidos(base, admin_client):
     )
     creadas = SolicitudRegistro.objects.order_by("correo")
     assert [s.correo for s in creadas] == ["lmamani@ejemplo.bo", "y@ejemplo.bo", "z@ejemplo.bo"]
+    assert not SolicitudRegistro.objects.filter(correo="sin@ejemplo.bo").exists()
     luis = creadas[0]
     assert luis.origen == "google_forms" and luis.enlace is None and luis.estado == "pendiente"
     assert luis.cargo_solicitado == base["cargos"]["tec"] and luis.firma_documentos

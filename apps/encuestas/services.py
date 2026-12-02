@@ -464,6 +464,9 @@ def importar_solicitudes(*, filas: list[dict], actor, ip=None, simular=False) ->
             for f in filas:
                 n, correo = f["fila"], f.get("correo", "").lower()
                 quien = f"{f.get('nombres', '')} {f.get('apellidos', '')}".strip()[:80]
+                if "consentimiento" in f and not f["consentimiento"]:
+                    informe.observaciones.append((n, f"{quien}: sin autorización; se omite."))
+                    continue
                 try:
                     validate_email(correo)
                 except ValidationError:

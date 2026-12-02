@@ -30,7 +30,7 @@
   <ol>
     <li><a href="{% url 'encuestas:script_google' %}">Descargue el script</a>. Trae las unidades y cargos que hoy tiene el sistema.</li>
     <li>En <strong>script.google.com</strong> cree un proyecto, pegue el script, ejecute <code>crearFormulario</code> y autorice. En «Registro de ejecución» aparece el enlace del formulario para compartir.</li>
-    <li>Cuando lleguen respuestas, abra la hoja de respuestas → <em>Archivo → Descargar → CSV</em> y súbala aquí. Cada respuesta queda como solicitud pendiente; las repetidas se omiten.</li>
+    <li>Cuando lleguen respuestas, abra la hoja de respuestas (o la hoja de registro compartida, que usa los mismos títulos) → <em>Archivo → Descargar → CSV</em> y súbala aquí. Cada respuesta queda como solicitud pendiente; las repetidas se omiten.</li>
   </ol>
   <p class="nota">Las respuestas quedan también en la cuenta de Google que creó el formulario. Al terminar el registro, borre la hoja y el formulario de esa cuenta.</p>
   <form method="post" action="{% url 'encuestas:importar_google' %}" enctype="multipart/form-data">
