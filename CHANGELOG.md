@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versionado
 ## [Sin publicar]
 
 ### Añadido
+- Registro del personal con Google Forms:
+  - el panel *Encuestas* descarga un Google Apps Script, generado con las unidades y cargos de la base, que crea el formulario y su hoja de respuestas;
+  - el CSV de respuestas se importa como solicitudes pendientes (con simulación, sin repetidos y validando correo, unidad, cargo y rol);
+  - la aprobación y la activación no cambian.
 - Enlaces compartidos con el personal (panel *Encuestas*):
   - **Carga de institutos:** cada persona elige un instituto y llena el formulario precargado; la respuesta entra a la misma cola de revisión.
   - **Registro del personal:** cada funcionario pide su usuario con unidad, cargo y rol. Quien gestiona usuarios aprueba (cargo existente o nuevo; titular, interino o suplente) y el sistema crea usuario, persona y ocupación del cargo, con bitácora.

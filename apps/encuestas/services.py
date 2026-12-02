@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import re
 import secrets
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from django.conf import settings
@@ -418,3 +419,118 @@ def rechazar_registro(*, solicitud: SolicitudRegistro, nota: str, actor, ip=None
         despues={"nota": nota[:200]},
         ip=ip,
     )
+
+
+# --- Importación de respuestas de Google Forms -------------------------------------------
+
+
+@dataclass
+class InformeImportacion:
+    creadas: int = 0
+    observaciones: list = field(default_factory=list)
+    simulacion: bool = False
+
+    def resumen(self) -> str:
+        modo = "SIMULACIÓN (no se guardó nada)" if self.simulacion else "Importación aplicada"
+        return (
+            f"{modo}: {self.creadas} solicitudes nuevas, {len(self.observaciones)} observaciones."
+        )
+
+
+class _Revertir(Exception):
+    pass
+
+
+def importar_solicitudes(*, filas: list[dict], actor, ip=None, simular=False) -> InformeImportacion:
+    """Crea solicitudes pendientes desde las respuestas de Google Forms (no crea usuarios)."""
+    from django.contrib.auth import get_user_model
+    from django.core.validators import validate_email
+
+    from apps.core.models import Unidad
+
+    from . import formulario_google as fg
+    from .forms import ROLES
+
+    unidades = {fg.etiqueta_unidad(u): u for u in Unidad.objects.filter(activo=True)}
+    cargos = {
+        fg.etiqueta_cargo(c): c for c in Cargo.objects.filter(activo=True).select_related("unidad")
+    }
+    roles = {texto: clave for clave, texto in ROLES}
+    Usuario = get_user_model()
+    informe = InformeImportacion(simulacion=simular)
+    vistos: set[str] = set()
+    try:
+        with transaction.atomic():
+            for f in filas:
+                n, correo = f["fila"], f.get("correo", "").lower()
+                quien = f"{f.get('nombres', '')} {f.get('apellidos', '')}".strip()[:80]
+                try:
+                    validate_email(correo)
+                except ValidationError:
+                    informe.observaciones.append((n, f"{quien}: correo no válido."))
+                    continue
+                if (
+                    correo in vistos
+                    or Usuario.objects.filter(email__iexact=correo).exists()
+                    or SolicitudRegistro.objects.filter(
+                        correo__iexact=correo,
+                        estado__in=[
+                            SolicitudRegistro.Estado.PENDIENTE,
+                            SolicitudRegistro.Estado.APROBADA,
+                        ],
+                    ).exists()
+                ):
+                    informe.observaciones.append(
+                        (n, f"{quien}: ya registrado o repetido; se omite.")
+                    )
+                    continue
+                unidad = unidades.get(f.get("unidad", ""))
+                rol = roles.get(f.get("rol", ""))
+                if not f.get("nombres") or not f.get("apellidos") or unidad is None or rol is None:
+                    informe.observaciones.append(
+                        (n, f"{quien or 'Sin nombre'}: faltan nombres, unidad o rol válidos.")
+                    )
+                    continue
+                cargo = cargos.get(f.get("cargo", ""))
+                if cargo is not None and cargo.unidad_id != unidad.pk:
+                    informe.observaciones.append(
+                        (n, f"{quien}: el cargo elegido es de otra unidad; queda como texto.")
+                    )
+                    cargo = None
+                cargo_texto = f.get("cargo_texto", "") or ("" if cargo else f.get("cargo", ""))
+                if cargo_texto == fg.NO_ESTA:
+                    cargo_texto = ""
+                notas = [
+                    f"Ocupa el cargo como: {f['tipo_ocupacion']}."
+                    if f.get("tipo_ocupacion")
+                    else "",
+                    f"Jefe inmediato: {f['jefe']}." if f.get("jefe") else "",
+                    f.get("observaciones", ""),
+                ]
+                solicitud = SolicitudRegistro.objects.create(
+                    origen=SolicitudRegistro.Origen.GOOGLE,
+                    nombres=f["nombres"][:120],
+                    apellidos=f["apellidos"][:120],
+                    correo=correo,
+                    celular=f.get("celular", "")[:40],
+                    unidad=unidad,
+                    cargo_solicitado=cargo,
+                    cargo_texto=cargo_texto[:150],
+                    rol_solicitado=rol,
+                    firma_documentos=f.get("firma", "").casefold() in ("sí", "si"),
+                    observaciones="\n".join(x for x in notas if x)[:2000],
+                )
+                vistos.add(correo)
+                informe.creadas += 1
+                bitacora.registrar(
+                    accion="registro_solicitado",
+                    actor=actor,
+                    objeto=solicitud,
+                    despues={"solicitud": solicitud.pk, "origen": "google_forms", "fila": n},
+                    ip=ip,
+                )
+            if simular:
+                raise _Revertir
+    except _Revertir:
+        pass
+    return informe

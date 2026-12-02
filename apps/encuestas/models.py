@@ -114,8 +114,17 @@ class SolicitudRegistro(models.Model):
         APROBADA = "aprobada", "Aprobada"
         RECHAZADA = "rechazada", "Rechazada"
 
+    class Origen(models.TextChoices):
+        ENLACE = "enlace", "Formulario del sistema"
+        GOOGLE = "google_forms", "Google Forms (importado)"
+
+    origen = models.CharField(max_length=20, choices=Origen.choices, default=Origen.ENLACE)
     enlace = models.ForeignKey(
-        EnlaceEncuesta, on_delete=models.PROTECT, related_name="solicitudes_registro"
+        EnlaceEncuesta,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="solicitudes_registro",
     )
     nombres = models.CharField(max_length=120)
     apellidos = models.CharField(max_length=120)

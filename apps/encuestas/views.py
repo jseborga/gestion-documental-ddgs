@@ -523,3 +523,58 @@ def rechazar_solicitud(request, pk):
     else:
         messages.error(request, "Indique el motivo.")
     return redirect("encuestas:solicitud", pk=sol.pk)
+
+
+# --- Google Forms ------------------------------------------------------------------------
+
+
+def _exigir_gestion_usuarios(request):
+    if not puede(request.user, Accion.GESTIONAR_USUARIOS):
+        raise PermissionDenied
+
+
+@login_required
+@require_GET
+def script_google(request):
+    from apps.core.models import Cargo, Unidad
+
+    from . import formulario_google
+
+    _exigir_gestion_usuarios(request)
+    contenido = formulario_google.script(
+        unidades=Unidad.objects.filter(activo=True).order_by("sigla"),
+        cargos=Cargo.objects.filter(activo=True, unidad__activo=True)
+        .select_related("unidad")
+        .order_by("unidad__sigla", "nombre"),
+        institucion=settings.INSTITUCION_NOMBRE,
+    )
+    respuesta = HttpResponse(contenido, content_type="text/plain; charset=utf-8")
+    respuesta["Content-Disposition"] = 'attachment; filename="formulario_registro_personal.gs"'
+    return respuesta
+
+
+@login_required
+@require_POST
+def importar_google(request):
+    from . import formulario_google
+
+    _exigir_gestion_usuarios(request)
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith(".csv"):
+        messages.error(request, "Suba el archivo .csv descargado de la hoja de respuestas.")
+        return redirect(f"{reverse('encuestas:panel')}#google")
+    try:
+        filas = formulario_google.leer_csv(archivo.read(formulario_google.MAX_BYTES + 1))
+    except ValidationError as error:
+        messages.error(request, " ".join(error.messages))
+        return redirect(f"{reverse('encuestas:panel')}#google")
+    informe = services.importar_solicitudes(
+        filas=filas,
+        actor=request.user,
+        ip=ip_cliente(request),
+        simular=request.POST.get("simular") == "on",
+    )
+    messages.success(request, informe.resumen())
+    for fila, texto in informe.observaciones[:30]:
+        messages.warning(request, f"Fila {fila}: {texto}")
+    return redirect(f"{reverse('encuestas:panel')}#registros")

@@ -213,3 +213,24 @@ En *Encuestas → Enlaces para el personal*:
   - se muestra una vez el enlace de activación (un solo uso, vence en 3 días). Se envía por mensaje directo a la persona, que define su contraseña y, si su rol lo exige, configura el segundo factor al primer ingreso.
 - **Controles:** enlaces con vencimiento, revocación y máximo de envíos; tope de envíos por IP cada 10 minutos (`ENCUESTA_MAX_POR_IP`, 20 por defecto, pensado para oficinas que comparten IP). Roles posibles: ventanilla, técnico, director y consulta. Administrador y auditor solo desde el panel de administración.
 - **Riesgo aceptado:** quien tenga el enlace ve la lista de unidades y cargos (registro) o los datos no personales de todos los institutos (carga). Por eso son enlaces de uso interno.
+
+
+## 15. Registro del personal con Google Forms (alternativa)
+
+Sirve cuando se prefiere que el personal responda en Google Forms.
+
+1. *Encuestas → Registro del personal con Google Forms → Descargue el script.* Trae las unidades y cargos de la base.
+2. En script.google.com: proyecto nuevo → pegar → ejecutar `crearFormulario` → autorizar. El «Registro de ejecución» muestra el enlace para compartir, el de edición y el de la hoja de respuestas.
+3. Hoja de respuestas → *Archivo → Descargar → CSV* → subir en el mismo panel (primero con «Solo simular»).
+
+Cada respuesta válida crea una solicitud pendiente (origen «Google Forms»). Se omiten:
+- correos inválidos;
+- correos que ya tienen usuario o solicitud;
+- repetidos en el mismo archivo;
+- filas con una unidad o un rol que no coinciden.
+
+Si el cargo elegido es de otra unidad, queda como texto. El tipo de ocupación y el jefe inmediato van a las observaciones.
+
+**Contrato:** el importador busca las columnas por el título de la pregunta. No cambie los títulos en Google.
+
+**Datos personales:** las respuestas quedan también en la cuenta de Google que creó el formulario. Al terminar el registro, borre el formulario y la hoja de esa cuenta.
